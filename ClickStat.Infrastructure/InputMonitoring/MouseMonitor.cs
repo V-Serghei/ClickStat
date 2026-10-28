@@ -12,6 +12,7 @@ namespace ClickStat.Infrastructure.InputMonitoring;
 /// Primary mouse monitor — uses WH_MOUSE_LL global hook (Gma.System.MouseKeyHook).
 /// Works in background regardless of window focus or visibility.
 /// Work beyond coordinate capture is handled outside the global hook.
+/// The hook is installed and removed on its own thread with a Windows message loop.
 /// </summary>
 public class MouseMonitor : IDisposable
 {
@@ -26,12 +27,17 @@ public class MouseMonitor : IDisposable
     private int _actionWorkerScheduled;
     private readonly ConcurrentQueue<(MouseButtons button, int notches, long queuedAt)> _actions = new();
     private readonly ThreadingTimer _movementTimer;
+    private readonly HookMessageLoop _hookLoop;
 
     public event Action<MouseButtons, int>? ButtonPressed; // button, button code
     public event Action<int>?              Scrolled;       // notches (positive=up)
     public event Action<long, int, int>?   Moved;          // accumulated distance and latest screen position
 
-    public MouseMonitor() => _movementTimer = new ThreadingTimer(_ => DrainMovement());
+    public MouseMonitor()
+    {
+        _movementTimer = new ThreadingTimer(_ => DrainMovement());
+        _hookLoop = new HookMessageLoop(InstallHook, RemoveHook);
+    }
 
     private static readonly (MouseButtons btn, int code)[] ButtonMap =
     {
@@ -42,9 +48,14 @@ public class MouseMonitor : IDisposable
         (MouseButtons.XButton2, (int)MouseButtons.XButton2),
     };
 
-    public void Subscribe()
+    public void Subscribe() => _hookLoop.Start();
+
+    public void Unsubscribe() => _hookLoop.Stop();
+
+    private void InstallHook()
     {
-        if (_globalHook != null) return;
+        _lastX = -1;
+        _lastY = -1;
         _globalHook = Hook.GlobalEvents();
         _globalHook.MouseDown  += OnMouseDown;
         _globalHook.MouseWheel += OnMouseWheel;
@@ -52,7 +63,7 @@ public class MouseMonitor : IDisposable
         _movementTimer.Change(100, 100);
     }
 
-    public void Unsubscribe()
+    private void RemoveHook()
     {
         if (_globalHook == null) return;
         _movementTimer.Change(Timeout.Infinite, Timeout.Infinite);
@@ -162,7 +173,7 @@ public class MouseMonitor : IDisposable
 
     public void Dispose()
     {
-        Unsubscribe();
+        _hookLoop.Dispose();
         _movementTimer.Dispose();
     }
 }

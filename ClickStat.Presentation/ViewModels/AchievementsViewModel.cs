@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using System.Windows.Threading;
+using ClickStat.Infrastructure.Diagnostics;
 using ClickStat.Presentation.Services;
 using ClickStat.Presentation.Views;
 
@@ -50,23 +52,33 @@ public sealed class AchievementsViewModel : INotifyPropertyChanged
         };
     }
 
-    public Task LoadAsync()
+    public Task LoadAsync() => LoadWithFlushAsync(null);
+
+    public Task LoadWithFlushAsync(Func<Task>? flush)
     {
         if (!_loadTask.IsCompleted) return _loadTask;
-        _loadTask = LoadCoreAsync();
+        _loadTask = LoadCoreAsync(flush);
         return _loadTask;
     }
 
-    private async Task LoadCoreAsync()
+    private async Task LoadCoreAsync(Func<Task>? flush)
     {
+        using var timing = PerformanceLog.Measure("achievements.load_view");
         IsLoading = true;
         Error = "";
         try
         {
+            // Let WPF paint the loading indicator before starting any database work.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (flush != null)
+                await Task.Run(flush);
             var result = await _service.RefreshAsync();
             var loc = LocalizationService.Instance;
             Items.Clear();
+            using var cardsTiming = PerformanceLog.Measure("achievements.build_cards");
+            int added = 0;
             foreach (var item in result.OrderByDescending(x => x.IsUnlocked).ThenBy(x => x.Category).ThenBy(x => x.Target))
+            {
                 Items.Add(new AchievementCard
                 {
                     Id = item.Id,
@@ -82,6 +94,11 @@ public sealed class AchievementsViewModel : INotifyPropertyChanged
                     IsUnlocked = item.IsUnlocked,
                     UnlockedDate = item.UnlockedAt?.LocalDateTime.ToString("d") ?? ""
                 });
+                // Creating every template in one UI turn freezes input and animation.
+                // Small batches allow layout, rendering and input between them.
+                if (++added % 3 == 0)
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+            }
             UnlockedCount = Items.Count(x => x.IsUnlocked);
             OnPropertyChanged(nameof(TotalCount));
         }

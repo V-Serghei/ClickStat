@@ -21,13 +21,17 @@
             <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Achievements.Refresh]}" Command="{Binding RefreshCommand}" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
         </Grid>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer.Style>
+                <Style TargetType="ScrollViewer">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsLoading}" Value="True">
+                            <Setter Property="IsHitTestVisible" Value="False"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ScrollViewer.Style>
             <StackPanel>
                 <TextBlock Text="{Binding Error}" Foreground="#FF8080" Margin="0,0,0,12" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Common.LoadingData]}" Foreground="#AA70FF" Margin="0,0,0,12">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsLoading}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style>
-                    </TextBlock.Style>
-                </TextBlock>
                 <ItemsControl ItemsSource="{Binding Items}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -71,5 +75,24 @@
                 </ItemsControl>
             </StackPanel>
         </ScrollViewer>
+        <!-- Keep the cards in layout beneath the overlay so batches are rendered
+             during loading instead of all being created when it disappears. -->
+        <Border Grid.Row="1" Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsLoading}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ProgressBar Width="180" Height="5" IsIndeterminate="True" Foreground="#AA70FF"/>
+                <TextBlock Text="{services:Loc Common.LoadingData}" Foreground="#A0A0C0"
+                           FontSize="16" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>

@@ -271,7 +271,7 @@ namespace ClickStat.Presentation.ViewModels
                     _ = TrainingVm.LoadAsync();
                     break;
                 case AppPage.Achievements:
-                    _ = FlushThenLoad(_savingClickService.FlushAsync, AchievementsVm.LoadAsync);
+                    _ = AchievementsVm.LoadWithFlushAsync(_savingClickService.FlushAsync);
                     break;
             }
         }

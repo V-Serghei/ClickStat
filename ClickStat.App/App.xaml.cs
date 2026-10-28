@@ -124,6 +124,8 @@ public partial class App : Application
     private void Application_Exit(object sender, ExitEventArgs e)
     {
         PerformanceLog.Record("event", "application.exit");
+        if (ServiceProvider.GetRequiredService<IMouseMonitorService>() is IDisposable mouseMonitor)
+            mouseMonitor.Dispose();
         var key   = ServiceProvider.GetRequiredService<ISavingClick>();
         if (key is SavingClickService ks) ks.OnApplicationExitAsync().Wait();
 
