@@ -1,10 +1,6 @@
-using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
@@ -18,7 +14,7 @@ namespace ClickStat.Infrastructure.Data;
 
 /// <summary>
 /// Reconstructs words from individual key events, tracks frequencies,
-/// bigrams, and 2-word phrases. Flushes to DB every 30 s.
+/// bigrams. Flushes to DB every 30 s.
 /// </summary>
 public sealed class WordProcessor : IDisposable
 {
@@ -37,11 +33,9 @@ public sealed class WordProcessor : IDisposable
     // In-memory buffers
     private readonly StringBuilder              _buffer   = new();
     private string _currentWordLanguageCode = "UND";
-    private readonly PhraseBuilder _phraseBuilder = new(); // sliding window for phrases
     private string?                             _lastKey;            // for bigrams
     private readonly Dictionary<CapturedWord, int> _words = new();
     private readonly Dictionary<string, int>   _bigrams  = new();
-    private readonly Dictionary<CapturedPhrase, int> _phrases = new();
     private readonly object _schemaGate = new();
     private bool _schemaReady;
     private volatile bool _captureEnabled;
@@ -66,13 +60,11 @@ public sealed class WordProcessor : IDisposable
                 if (_captureEnabled == value) return;
                 _captureEnabled = value;
                 _buffer.Clear();
-                _phraseBuilder.Clear();
                 _lastKey = null;
                 if (!value)
                 {
                     _words.Clear();
                     _bigrams.Clear();
-                    _phrases.Clear();
                     _timer.Stop();
                 }
                 else
@@ -155,10 +147,6 @@ public sealed class WordProcessor : IDisposable
             if (IsWordBoundary(key) || (ch.HasValue && (char.IsWhiteSpace(ch.Value) || char.IsPunctuation(ch.Value))))
                 CompleteWord();
 
-            if (key is Keys.Enter or Keys.Return or Keys.Escape or Keys.Delete or Keys.Next or Keys.Prior ||
-                ch.HasValue && char.IsPunctuation(ch.Value))
-                _phraseBuilder.Clear();
-
             _lastKey = null;
         }
     }
@@ -186,8 +174,8 @@ public sealed class WordProcessor : IDisposable
 
         var sb = new StringBuilder(4);
         var layout = LayoutService.GetCurrentKeyboardLayoutHandle();
-        uint scanCode = (uint)MapVirtualKeyEx((uint)virtualKey, 0, layout);
-        int result = ToUnicodeEx((uint)virtualKey, scanCode, keyState, sb, 4, 4, layout);
+        var scanCode = (uint)MapVirtualKeyEx((uint)virtualKey, 0, layout);
+        var result = ToUnicodeEx((uint)virtualKey, scanCode, keyState, sb, 4, 4, layout);
         if (result > 0 && sb.Length > 0)
             return sb[0];
         return null;
@@ -215,7 +203,6 @@ public sealed class WordProcessor : IDisposable
         lock (_lock)
         {
             _buffer.Clear(); 
-            _phraseBuilder.Clear();
             _lastKey = null;
         }
     }
@@ -261,35 +248,6 @@ public sealed class WordProcessor : IDisposable
             .ToListAsync();
     }
 
-    public async Task<List<WordPhrase>> GetTopPhrases(int limit = 30)
-    {
-        var result = new List<WordPhrase>();
-
-        if (limit <= 0)
-            return result;
-
-        EnsureSchema();
-        await using var ctx = new DataContext(_dbPath);
-
-        var query = ctx.WordPhrases.AsNoTracking()
-            .Where(phrase => phrase.Count >= VisibleMinimumCount)
-            .OrderByDescending(phrase => phrase.Count);
-
-        await foreach (var phrase in query.AsAsyncEnumerable())
-        {
-            if (_exclusions.IsPhraseExcluded(
-                    phrase.Phrase, phrase.LanguageCode))
-                continue;
-
-            result.Add(phrase);
-
-            if (result.Count >= limit)
-                break;
-        }
-
-        return result;
-    }
-
     public async Task<int> GetTotalWordsTyped()
     {
         await using var ctx = new DataContext(_dbPath);
@@ -313,18 +271,10 @@ public sealed class WordProcessor : IDisposable
         return EnglishDictionary.Contains(word);
     }
 
-    private static bool IsAcceptablePhrase(string? phrase)
-    {
-        return WordCandidateFilter.IsPhraseCandidate(phrase);
-    }
-
     private void CompleteWord()
     {
         if (_buffer.Length < MinWordLength)
         {
-            if (_buffer.Length > 0)
-                _phraseBuilder.Clear();
-
             _buffer.Clear();
             return;
         }
@@ -336,8 +286,7 @@ public sealed class WordProcessor : IDisposable
         _buffer.Clear();
 
         if (!WordCandidateFilter.IsWordCandidate(capturedWord.Text))
-        {
-            _phraseBuilder.Clear();
+        { 
             return;
         }
 
@@ -350,15 +299,6 @@ public sealed class WordProcessor : IDisposable
 
         PerformanceLog.CountWord();
 
-        foreach (var phrase in _phraseBuilder.Add(capturedWord))
-        {
-            if (!_exclusions.IsPhraseExcluded(
-                    phrase.Text, phrase.LanguageCode))
-            {
-                _phrases[phrase] =
-                    _phrases.GetValueOrDefault(phrase) + 1;
-            }
-        }
     }
 
     public Task FlushAsync() => Flush();
@@ -381,15 +321,13 @@ public sealed class WordProcessor : IDisposable
     {
         Dictionary<CapturedWord, int> wordSnap;
         Dictionary<string, int> bigramSnap;
-        Dictionary<CapturedPhrase, int> phraseSnap;
         lock (_lock)
         {
             if (!_captureEnabled) return;
-            if (_words.Count == 0 && _bigrams.Count == 0 && _phrases.Count == 0) return;
+            if (_words.Count == 0 && _bigrams.Count == 0 ) return;
             wordSnap = new Dictionary<CapturedWord, int>(_words);
             bigramSnap = new Dictionary<string, int>(_bigrams);
-            phraseSnap = new Dictionary<CapturedPhrase, int>(_phrases);
-            _words.Clear(); _bigrams.Clear(); _phrases.Clear();
+            _words.Clear(); _bigrams.Clear(); 
         }
 
         await using var ctx = new DataContext(_dbPath);
@@ -415,16 +353,6 @@ public sealed class WordProcessor : IDisposable
                     INSERT INTO KeyBigrams (Pair, Count) VALUES ({pair}, {count})
                     ON CONFLICT(Pair) DO UPDATE SET Count = Count + excluded.Count");
             }
-
-            foreach (var (phrase, count) in phraseSnap)
-            {
-                await ctx.Database.ExecuteSqlInterpolatedAsync($@"
-                INSERT INTO WordPhrases (Phrase, LanguageCode, Count)
-                VALUES ({phrase.Text}, {phrase.LanguageCode}, {count})
-                ON CONFLICT(Phrase, LanguageCode) DO UPDATE SET
-                    Count = Count + excluded.Count");
-            }
-
             await tx.CommitAsync();
         }
         catch
@@ -437,7 +365,6 @@ public sealed class WordProcessor : IDisposable
                 {
                     foreach (var (k, v) in wordSnap)   _words[k]   = _words.GetValueOrDefault(k)   + v;
                     foreach (var (k, v) in bigramSnap) _bigrams[k] = _bigrams.GetValueOrDefault(k) + v;
-                    foreach (var (k, v) in phraseSnap) _phrases[k] = _phrases.GetValueOrDefault(k) + v;
                 }
             }
         }
@@ -464,11 +391,6 @@ public sealed class WordProcessor : IDisposable
             CREATE TABLE IF NOT EXISTS KeyBigrams (
                 Pair  TEXT    PRIMARY KEY,
                 Count INTEGER NOT NULL DEFAULT 0
-            )");
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS WordPhrases (
-                Phrase TEXT    PRIMARY KEY,
-                Count  INTEGER NOT NULL DEFAULT 0
             )");
             _schemaReady = true;
         }
@@ -499,7 +421,6 @@ public sealed class WordProcessor : IDisposable
             EnsureSchema();
             await using var ctx = new DataContext(_dbPath);
             await using var tx = await ctx.Database.BeginTransactionAsync();
-            await ctx.Database.ExecuteSqlRawAsync("DELETE FROM WordPhrases");
             await ctx.Database.ExecuteSqlRawAsync("DELETE FROM WordStatistics");
             await ctx.Database.ExecuteSqlRawAsync("DELETE FROM KeyBigrams");
             await tx.CommitAsync();
@@ -523,12 +444,7 @@ public sealed class WordProcessor : IDisposable
                 word.IsKnown = isKnown;
         }
 
-        var phrases = ctx.WordPhrases.ToList();
-        var invalidPhrases = phrases.Where(p => !IsAcceptablePhrase(p.Phrase)).ToList();
-        if (invalidPhrases.Count > 0)
-            ctx.WordPhrases.RemoveRange(invalidPhrases);
-
-        if (invalidWords.Count > 0 || invalidPhrases.Count > 0 || ctx.ChangeTracker.HasChanges())
+        if (invalidWords.Count > 0  || ctx.ChangeTracker.HasChanges())
             ctx.SaveChanges();
     }
 

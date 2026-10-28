@@ -68,12 +68,4 @@ public sealed class WordExclusionCatalog
         }
     }
 
-    public bool IsPhraseExcluded(string text, string languageCode)
-    {
-        lock (_gate)
-        {
-            return _languages.TryGetValue(languageCode, out var list) &&
-                   list.IsPhraseExcluded(text);
-        }
-    }
 }

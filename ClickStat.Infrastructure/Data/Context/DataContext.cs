@@ -14,8 +14,6 @@ public class DataContext : DbContext
 
     // Words
     public DbSet<WordStatistics>       WordStatistics       { get; set; }
-    public DbSet<WordPhrase>           WordPhrases          { get; set; }
-
     // Mouse
     public DbSet<MouseStatistics>      MouseStatistics      { get; set; }
     public DbSet<MouseScrollStatistics> MouseScrollStatistics { get; set; }
@@ -82,13 +80,6 @@ public class DataContext : DbContext
 
         modelBuilder.Entity<WordStatistics>()
             .Property(word => word.LanguageCode)
-            .HasDefaultValue("UND");
-
-        modelBuilder.Entity<WordPhrase>()
-            .HasKey(phrase => new { phrase.Phrase, phrase.LanguageCode });
-
-        modelBuilder.Entity<WordPhrase>()
-            .Property(phrase => phrase.LanguageCode)
             .HasDefaultValue("UND");
     }
 }

@@ -16,7 +16,7 @@ public class WordsViewModel : INotifyPropertyChanged
     private int _loadVersion;
 
     private bool _isLoading;
-    public bool IsLoading { get => _isLoading; set { _isLoading = value; OnPropertyChanged(); } }
+    public bool IsLoading { get => _isLoading; private set { _isLoading = value; OnPropertyChanged(); } }
     private bool _loadFailed;
     public bool LoadFailed { get => _loadFailed; set { _loadFailed = value; OnPropertyChanged(); } }
     private string? _exclusionsError;
@@ -30,30 +30,41 @@ public class WordsViewModel : INotifyPropertyChanged
             OnPropertyChanged();
         }
     }
+
     public ObservableCollection<WordStatistics> TopWords { get; } = new();
-    public ObservableCollection<WordPhrase> TopPhrases { get; } = new();
+
     public ObservableCollection<WordLanguageOption> Languages { get; } = new();
     public LocalizationService Loc => LocalizationService.Instance;
 
-    private int _totalTyped;
-    private int _uniqueCount;
-    private int _phraseCount;
-    private WordLanguageOption? _selectedLanguage;
-
     private List<WordStatistics> _allWords = new();
-    private List<WordPhrase> _allPhrases = new();
 
-    public int TotalTyped { get => _totalTyped; set { _totalTyped = value; OnPropertyChanged(); } }
-    public int UniqueCount { get => _uniqueCount; set { _uniqueCount = value; OnPropertyChanged(); } }
-    public int PhraseCount { get => _phraseCount; set { _phraseCount = value; OnPropertyChanged(); } }
+    public int TotalTyped
+    {
+        get;
+        set
+        {
+            field = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public int UniqueCount
+    {
+        get;
+        set
+        {
+            field = value;
+            OnPropertyChanged();
+        }
+    }
 
     public WordLanguageOption? SelectedLanguage
     {
-        get => _selectedLanguage;
+        get;
         private set
         {
-            if (_selectedLanguage == value) return;
-            _selectedLanguage = value;
+            if (field == value) return;
+            field = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(LanguageTitle));
         }
@@ -92,17 +103,14 @@ public class WordsViewModel : INotifyPropertyChanged
                 await _wordProcessor.FlushAsync();
                 await _wordProcessor.AnalyzeHistoryAsync();
                 var words = await _wordProcessor.GetTopWords(1000);
-                var phrases = await _wordProcessor.GetTopPhrases(300);
                 return (
                     Words: words,
-                    Phrases: phrases,
                     ExclusionsError: exclusionsError);
             });
 
             if (version != _loadVersion || !_wordProcessor.CaptureEnabled) return;
 
             _allWords = loaded.Words;
-            _allPhrases = loaded.Phrases;
             ExclusionsError = loaded.ExclusionsError;
             RefreshLanguageOptions();
             ApplyLanguageFilter();
@@ -120,12 +128,9 @@ public class WordsViewModel : INotifyPropertyChanged
         IsLoading = false;
         LoadFailed = false;
         _allWords.Clear();
-        _allPhrases.Clear();
         TopWords.Clear();
-        TopPhrases.Clear();
         TotalTyped = 0;
         UniqueCount = 0;
-        PhraseCount = 0;
     }
 
     private void SetLanguage(WordLanguageOption language)
@@ -158,22 +163,11 @@ public class WordsViewModel : INotifyPropertyChanged
                 .OrderByDescending(w => w.Count)
                 .ToList();
 
-        var phrases = selected == null
-            ? new List<WordPhrase>()
-            : _allPhrases
-                .Where(p => selected.MatchesPhrase(p))
-                .OrderByDescending(p => p.Count)
-                .ToList();
-
         TopWords.Clear();
         foreach (var word in words.Take(120)) TopWords.Add(word);
 
-        TopPhrases.Clear();
-        foreach (var phrase in phrases.Take(60)) TopPhrases.Add(phrase);
-
         TotalTyped = words.Sum(w => w.Count);
         UniqueCount = words.Count;
-        PhraseCount = phrases.Count;
     }
 
     private static IEnumerable<CultureInfo> GetInstalledCultures()
@@ -210,14 +204,6 @@ public sealed class WordLanguageOption
     {
         return string.Equals(
             word.LanguageCode,
-            Code,
-            StringComparison.OrdinalIgnoreCase);
-    }
-
-    public bool MatchesPhrase(WordPhrase phrase)
-    {
-        return string.Equals(
-            phrase.LanguageCode,
             Code,
             StringComparison.OrdinalIgnoreCase);
     }

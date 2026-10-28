@@ -7,7 +7,6 @@ namespace ClickStat.Infrastructure.Data.Words;
 public sealed class WordExclusions
 {
     private readonly HashSet<string> _words;
-    private readonly HashSet<string> _phrases;
 
     public string LanguageCode { get; }
 
@@ -15,7 +14,6 @@ public sealed class WordExclusions
     {
         LanguageCode = InputLanguageCode.Normalize(settings.Language);
         _words = CreateSet(settings.Words);
-        _phrases = CreateSet(settings.Phrases);
     }
 
     public static WordExclusions Load(string filePath)
@@ -57,24 +55,17 @@ public sealed class WordExclusions
             throw new InvalidDataException(
                 "Язык внутри файла не совпадает с его именем.");
         }
-
-        if (settings.Words is null || settings.Phrases is null)
+        if (settings.Words is null)
         {
             throw new InvalidDataException(
-                "Списки words и phrases должны быть массивами.");
+                "Список words должен быть массивом.");
         }
-
         return new WordExclusions(settings);
     }
 
     public bool IsWordExcluded(string word)
     {
         return _words.Contains(word.Trim());
-    }
-
-    public bool IsPhraseExcluded(string phrase)
-    {
-        return _phrases.Contains(phrase.Trim());
     }
 
     private static HashSet<string> CreateSet(string[] values)

@@ -36,19 +36,4 @@ public static class WordCandidateFilter
         return true;
         
     }
-    
-    public static bool IsPhraseCandidate(string? phrase)
-    {
-        if (string.IsNullOrWhiteSpace(phrase))
-        {
-            return false;
-        }
-        
-        var words = phrase.Split(
-            ' ',
-            StringSplitOptions.RemoveEmptyEntries);
-
-        return words.Length is 2 or 3 &&
-               words.All(IsWordCandidate);
-    }
 }

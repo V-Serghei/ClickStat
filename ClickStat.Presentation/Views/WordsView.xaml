@@ -161,7 +161,7 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <UniformGrid Grid.Column="2" Columns="4" HorizontalAlignment="Stretch">
+                        <UniformGrid Grid.Column="2" Columns="3" HorizontalAlignment="Stretch">
                             <StackPanel Margin="0,0,18,0" HorizontalAlignment="Center">
                                 <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Words.Language]}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" FontSize="11"/>
                                 <TextBlock Text="{Binding LanguageTitle}" Foreground="#AA70FF" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="210"/>
@@ -174,18 +174,12 @@
                                 <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Words.Unique]}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" FontSize="11"/>
                                 <TextBlock Text="{Binding UniqueCount}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=PrimaryText}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
                             </StackPanel>
-                            <StackPanel HorizontalAlignment="Center">
-                                <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Words.Phrases]}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" FontSize="11"/>
-                                <TextBlock Text="{Binding PhraseCount}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=PrimaryText}" FontSize="24" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            </StackPanel>
                         </UniformGrid>
                     </Grid>
                 </Border>
 
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="16"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
@@ -205,26 +199,6 @@
                                                 <TextBlock Text="{Binding Count}" Foreground="#AA70FF" FontSize="12" FontWeight="Bold"/>
                                             </StackPanel>
                                         </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </Border>
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Words.SelectedPhrases]}" Style="{StaticResource SectionTitle}"/>
-                        <Border Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}" CornerRadius="10" Padding="12">
-                            <ItemsControl ItemsSource="{Binding TopPhrases}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,0,0,6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Phrase}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=SecondaryText}" FontSize="12" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Count}" Foreground="#AA70FF" FontSize="13" FontWeight="Bold"/>
-                                        </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

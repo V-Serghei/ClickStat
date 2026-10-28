@@ -8,5 +8,4 @@ public sealed class WordExclusionFile
 
     public string[] Words { get; set; } = [];
 
-    public string[] Phrases { get; set; } = [];
 }

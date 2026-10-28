@@ -19,10 +19,8 @@ public class WordExclusionsTests
         var exclusions = WordExclusions.FromJson(json, "ru");
 
         Assert.True(exclusions.IsWordExcluded("ПО"));
-        Assert.True(exclusions.IsPhraseExcluded("Ну Да"));
 
         Assert.False(exclusions.IsWordExcluded("привет"));
-        Assert.False(exclusions.IsPhraseExcluded("ну привет"));
     }
 
     [Fact]

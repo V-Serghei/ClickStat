@@ -55,7 +55,6 @@ public sealed class WordExclusionCatalogTests : IDisposable
 
         Assert.False(string.IsNullOrWhiteSpace(error));
         Assert.True(catalog.IsWordExcluded("по", "RU"));
-        Assert.True(catalog.IsPhraseExcluded("ну да", "RU"));
     }
 
     private void WriteRussianRules(params string[] words)
@@ -65,7 +64,6 @@ public sealed class WordExclusionCatalogTests : IDisposable
             Version = 1,
             Language = "RU",
             Words = words,
-            Phrases = ["ну да"]
         };
 
         File.WriteAllText(
