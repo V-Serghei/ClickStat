@@ -22,8 +22,8 @@ public sealed class WordProcessor : IDisposable
     private const int MinWordLength        = 2;
     private const int MaxWordLength        = 120;
     private const int VisibleMinimumCount  = 6;
-    private readonly WordExclusionCatalog _exclusions = new(
-        Path.Combine(AppContext.BaseDirectory, "word-exclusions"));
+    private readonly WordExclusionCatalog _exclusions;
+    private readonly bool _autoFlushEnabled;
     private readonly string _dbPath;
     private readonly string _captureSettingPath;
     private readonly Timer  _timer;
@@ -67,7 +67,7 @@ public sealed class WordProcessor : IDisposable
                     _bigrams.Clear();
                     _timer.Stop();
                 }
-                else
+                else if (_autoFlushEnabled)
                     _timer.Start();
             }
 
@@ -82,17 +82,53 @@ public sealed class WordProcessor : IDisposable
     }
 
     public WordProcessor()
+        : this(
+            Path.Combine(
+                Environment.GetFolderPath(
+                    Environment.SpecialFolder.MyDocuments),
+                "KeyClick"),
+            Path.Combine(AppContext.BaseDirectory, "word-exclusions"))
     {
-        var docs   = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        _dbPath    = Path.Combine(docs, "KeyClick", "key_statistics.db");
-        _captureSettingPath = Path.Combine(docs, "KeyClick", "word-capture.txt");
-        try { _captureEnabled = !File.Exists(_captureSettingPath) || File.ReadAllText(_captureSettingPath).Trim() != "0"; }
-        catch (IOException) { _captureEnabled = true; }
-        catch (UnauthorizedAccessException) { _captureEnabled = true; }
+    }
+
+    internal WordProcessor(
+        string dataDirectory,
+        string exclusionsDirectory,
+        bool autoFlushEnabled = true)
+    {
+        Directory.CreateDirectory(dataDirectory);
+
+        _dbPath = Path.Combine(dataDirectory, "key_statistics.db");
+        _captureSettingPath = Path.Combine(dataDirectory, "word-capture.txt");
+        _exclusions = new WordExclusionCatalog(exclusionsDirectory);
+        _autoFlushEnabled = autoFlushEnabled;
+
+        try
+        {
+            _captureEnabled =
+                !File.Exists(_captureSettingPath) ||
+                File.ReadAllText(_captureSettingPath).Trim() != "0";
+        }
+        catch (IOException)
+        {
+            _captureEnabled = true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _captureEnabled = true;
+        }
+
         ReloadExclusions();
-        _timer = new Timer(FlushIntervalSeconds * 1000) { AutoReset = true };
+
+        _timer = new Timer(FlushIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _timer.Elapsed += async (_, _) => await Flush();
-        if (_captureEnabled) _timer.Start();
+
+        if (_captureEnabled && _autoFlushEnabled)
+            _timer.Start();
     }
 
     // ── Public API ────────────────────────────────────────────────────────
@@ -174,7 +210,7 @@ public sealed class WordProcessor : IDisposable
 
         var sb = new StringBuilder(4);
         var layout = LayoutService.GetCurrentKeyboardLayoutHandle();
-        var scanCode = (uint)MapVirtualKeyEx((uint)virtualKey, 0, layout);
+        var scanCode = MapVirtualKeyEx((uint)virtualKey, 0, layout);
         var result = ToUnicodeEx((uint)virtualKey, scanCode, keyState, sb, 4, 4, layout);
         if (result > 0 && sb.Length > 0)
             return sb[0];
@@ -261,12 +297,12 @@ public sealed class WordProcessor : IDisposable
     }
 
     // ── Internal ──────────────────────────────────────────────────────────
-    public static bool IsAcceptableWord(string? raw)
+    private static bool IsAcceptableWord(string? raw)
     {
         return WordCandidateFilter.IsWordCandidate(raw);
     }
 
-    public static bool IsRecognizedWord(string word)
+    private static bool IsRecognizedWord(string word)
     {
         return EnglishDictionary.Contains(word);
     }
@@ -285,20 +321,27 @@ public sealed class WordProcessor : IDisposable
 
         _buffer.Clear();
 
-        if (!WordCandidateFilter.IsWordCandidate(capturedWord.Text))
-        { 
-            return;
-        }
+        RecordWord(capturedWord);
+    }
 
-        if (!_exclusions.IsWordExcluded(
-                capturedWord.Text, capturedWord.LanguageCode))
+    internal void RecordWord(CapturedWord word)
+    {
+        lock (_lock)
         {
-            _words[capturedWord] =
-                _words.GetValueOrDefault(capturedWord) + 1;
+            if (!_captureEnabled)
+                return;
+
+            if (!WordCandidateFilter.IsWordCandidate(word.Text))
+                return;
+
+            if (!_exclusions.IsWordExcluded(
+                    word.Text, word.LanguageCode))
+            {
+                _words[word] = _words.GetValueOrDefault(word) + 1;
+            }
+
+            PerformanceLog.CountWord();
         }
-
-        PerformanceLog.CountWord();
-
     }
 
     public Task FlushAsync() => Flush();
@@ -330,11 +373,13 @@ public sealed class WordProcessor : IDisposable
             _words.Clear(); _bigrams.Clear(); 
         }
 
-        await using var ctx = new DataContext(_dbPath);
-        EnsureSchema();
-        var tx = await ctx.Database.BeginTransactionAsync();
         try
         {
+            // Opening the database or starting a transaction can fail too.
+            // Keep all these operations inside the buffer recovery boundary.
+            await using var ctx = new DataContext(_dbPath);
+            EnsureSchema();
+            await using var tx = await ctx.Database.BeginTransactionAsync();
             foreach (var (word, count) in wordSnap)
             {
                 await ctx.Database.ExecuteSqlInterpolatedAsync($@"
@@ -355,9 +400,10 @@ public sealed class WordProcessor : IDisposable
             }
             await tx.CommitAsync();
         }
-        catch
+        catch (Exception ex)
         {
-            await tx.RollbackAsync();
+            // Disposing an uncommitted transaction rolls it back before recovery.
+            PerformanceLog.Record("error", "words.flush." + ex.GetType().Name);
             // Restore data on failure
             lock (_lock)
             {
@@ -377,17 +423,17 @@ public sealed class WordProcessor : IDisposable
             if (_schemaReady)
                 return;
 
-        using var ctx = new DataContext(_dbPath);
-        ctx.Database.EnsureCreated();
+            using var ctx = new DataContext(_dbPath);
+            ctx.Database.EnsureCreated();
 
-        ctx.Database.ExecuteSqlRaw(@"
+            ctx.Database.ExecuteSqlRaw(@"
             CREATE TABLE IF NOT EXISTS WordStatistics (
                 Word      TEXT    PRIMARY KEY,
                 Count     INTEGER NOT NULL DEFAULT 0,
                 LastTyped TEXT    NOT NULL DEFAULT '',
                 IsKnown   INTEGER NOT NULL DEFAULT 0
             )");
-        ctx.Database.ExecuteSqlRaw(@"
+            ctx.Database.ExecuteSqlRaw(@"
             CREATE TABLE IF NOT EXISTS KeyBigrams (
                 Pair  TEXT    PRIMARY KEY,
                 Count INTEGER NOT NULL DEFAULT 0
