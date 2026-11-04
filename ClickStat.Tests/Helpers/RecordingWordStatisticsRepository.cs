@@ -1,0 +1,43 @@
+using ClickStat.Infrastructure.Data.Model;
+using ClickStat.Infrastructure.Data.Repositories;
+
+namespace ClickStat.Tests.Helpers;
+
+internal sealed class RecordingWordStatisticsRepository
+    : IWordStatisticsRepository
+{
+    public List<Dictionary<CapturedWord, int>> SavedBatches { get; } = [];
+    public List<WordStatistics> WordsToRead { get; } = [];
+    public int DeleteHistoryCallCount { get; private set; }
+
+    
+    public Task SaveBatchAsync(
+        IReadOnlyDictionary<CapturedWord, int> words)
+    {
+        // Keep a snapshot so later changes cannot alter the recorded batch.
+        SavedBatches.Add(
+            words.ToDictionary(pair => pair.Key, pair => pair.Value));
+
+        return Task.CompletedTask;
+    }
+
+    public async IAsyncEnumerable<WordStatistics> ReadWordAsync(int minimumCount)
+    {
+        await Task.CompletedTask;
+
+        foreach (var word in WordsToRead
+                     .Where(word => word.Count >= minimumCount)
+                     .OrderByDescending(word => word.Count))
+        {
+            yield return word;
+        }
+    }
+
+    public Task DeleteHistoryAsync()
+    {
+        DeleteHistoryCallCount++;
+        WordsToRead.Clear();
+        
+        return Task.CompletedTask;
+    }
+}

@@ -94,7 +94,6 @@ public class KeyDataProcessor
         }
 
         await using var context = new DataContext(_dbPath);
-        await context.Database.EnsureCreatedAsync();
         var transaction = await context.Database.BeginTransactionAsync();
         try
         {

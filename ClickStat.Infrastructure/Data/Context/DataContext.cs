@@ -2,6 +2,7 @@ using ClickStat.Infrastructure.Data.Model;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using System.Collections.Concurrent;
+using ClickStat.Infrastructure.Data.Entities;
 
 namespace ClickStat.Infrastructure.Data.Context;
 
@@ -10,7 +11,12 @@ public class DataContext : DbContext
     // Keyboard
     public DbSet<KeyStatistics>        KeyStatistics        { get; set; }
     public DbSet<KeyStatisticsForTheDay> KeyStatisticsForTheDay { get; set; }
-    public DbSet<KeyBigram>            KeyBigrams           { get; set; }
+    public DbSet<CursorHeatmapEntry> CursorHeatmapCells { get; set; }
+    // Cursor heatmap
+
+    // Achievements
+    public DbSet<AchievementUnlockEntry> AchievementUnlocks { get; set; }
+    public DbSet<AchievementChallengeEntry> AchievementChallenges { get; set; }
 
     // Words
     public DbSet<WordStatistics>       WordStatistics       { get; set; }
@@ -28,6 +34,12 @@ public class DataContext : DbContext
 
     // Saved input snippets
     public DbSet<InputTemplate>         InputTemplates       { get; set; }
+    // Gamepads
+    public DbSet<GamepadButtonEntry> GamepadButtonStatistics { get; set; }
+    public DbSet<GamepadDeviceEntry> GamepadDeviceStatistics { get; set; }
+
+    // Typing training
+    public DbSet<TypingTrainingEntry> TypingTrainingResults { get; set; }
 
     private readonly string _dbPath;
     private static readonly ConcurrentDictionary<string, byte> ConfiguredDatabases = new(StringComparer.OrdinalIgnoreCase);
@@ -75,11 +87,7 @@ public class DataContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        modelBuilder.Entity<WordStatistics>()
-            .HasKey(word => new { word.Word, word.LanguageCode });
-
-        modelBuilder.Entity<WordStatistics>()
-            .Property(word => word.LanguageCode)
-            .HasDefaultValue("UND");
+        modelBuilder.ApplyConfigurationsFromAssembly(
+            typeof(DataContext).Assembly);
     }
 }

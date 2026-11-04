@@ -54,7 +54,6 @@ public class MouseDataProcessor : IDisposable
         Directory.CreateDirectory(folder);
         _dbPath = Path.Combine(folder, "key_statistics.db");
 
-        EnsureSchema();
         EnsureDefaultButtons();
         LoadRegisteredCodes();
 
@@ -67,55 +66,8 @@ public class MouseDataProcessor : IDisposable
     }
 
     // ──────────────────────────────────────────────
-    // Schema helpers (safe for existing DBs)
+    // Default statistics rows
     // ──────────────────────────────────────────────
-
-    private void EnsureSchema()
-    {
-        using var ctx = new DataContext(_dbPath);
-        ctx.Database.EnsureCreated();
-
-        // Add IsRegistered column if the table existed before this feature
-        try
-        {
-            ctx.Database.ExecuteSqlRaw(
-                "ALTER TABLE MouseStatistics ADD COLUMN IsRegistered INTEGER NOT NULL DEFAULT 1");
-        }
-        catch { /* column already exists — ignore */ }
-
-        // Create scroll table if it didn't exist yet
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS MouseScrollStatistics (
-                Id                INTEGER PRIMARY KEY,
-                ScrollUpNotches   INTEGER NOT NULL DEFAULT 0,
-                ScrollDownNotches INTEGER NOT NULL DEFAULT 0
-            )");
-
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS MouseClickCells (
-                CellId INTEGER PRIMARY KEY,
-                GridX  INTEGER NOT NULL DEFAULT 0,
-                GridY  INTEGER NOT NULL DEFAULT 0,
-                Count  INTEGER NOT NULL DEFAULT 0
-            )");
-
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS MouseDistances (
-                Id         INTEGER PRIMARY KEY,
-                TotalUnits INTEGER NOT NULL DEFAULT 0
-            )");
-
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS CursorHeatmapCells (
-                LayoutKey TEXT NOT NULL,
-                CellId INTEGER NOT NULL,
-                Seconds INTEGER NOT NULL DEFAULT 0,
-                Visits INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (LayoutKey, CellId)
-            )");
-        try { ctx.Database.ExecuteSqlRaw("ALTER TABLE CursorHeatmapCells ADD COLUMN Visits INTEGER NOT NULL DEFAULT 0"); }
-        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase)) { }
-    }
 
     private void EnsureDefaultButtons()
     {

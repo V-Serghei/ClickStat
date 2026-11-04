@@ -50,22 +50,6 @@ public sealed class AchievementService
         {
             await using var db = new SqliteConnection(_connectionString);
             await db.OpenAsync();
-            await using (var schema = db.CreateCommand())
-            {
-                schema.CommandText = """
-                    CREATE TABLE IF NOT EXISTS AchievementUnlocks (
-                        Id TEXT PRIMARY KEY,
-                        UnlockedAt TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS AchievementChallenges (
-                        Id TEXT PRIMARY KEY,
-                        BaselineCount INTEGER NOT NULL,
-                        StartedAt TEXT NOT NULL
-                    );
-                    """;
-                await schema.ExecuteNonQueryAsync();
-            }
-
             var unlocked = new Dictionary<string, DateTimeOffset>();
             await using (var query = db.CreateCommand())
             {

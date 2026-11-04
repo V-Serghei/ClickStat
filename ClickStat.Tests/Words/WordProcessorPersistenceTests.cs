@@ -1,6 +1,5 @@
-using ClickStat.Infrastructure.Data;
-using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
+using ClickStat.Tests.Helpers;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +13,6 @@ public class WordProcessorPersistenceTests
         using var test = new TestDatabase();
         using var processor = test.CreateProcessor();
 
-        // Один текст, разные языки. Разные количества помогают заметить смешивание.
         var english = CapturedWord.Create("chat", "EN");
         var french = CapturedWord.Create("chat", "FR");
         processor.RecordWord(english);
@@ -22,7 +20,6 @@ public class WordProcessorPersistenceTests
         processor.RecordWord(french);
         await processor.FlushAsync();
 
-        // Новый контекст читает именно SQLite, а не буфер обработчика.
         var rows = await test.ReadWordsAsync();
         Assert.Equal(2, rows.Count);
         var englishRow = Assert.Single(rows.Where(row => row.LanguageCode == "EN"));
@@ -40,7 +37,7 @@ public class WordProcessorPersistenceTests
         using var processor = test.CreateProcessor();
         var word = CapturedWord.Create("hello", "EN");
         processor.RecordWord(word);
-        await processor.FlushAsync(); // Существующая история должна сохраниться.
+        await processor.FlushAsync(); 
 
         processor.CaptureEnabled = false;
         processor.RecordWord(word);
@@ -48,7 +45,7 @@ public class WordProcessorPersistenceTests
         await processor.FlushAsync();
 
         processor.CaptureEnabled = true;
-        await processor.FlushAsync(); // Проверяем, что запрещённые слова не отложились на потом.
+        await processor.FlushAsync(); 
 
         var savedWord = Assert.Single(await test.ReadWordsAsync());
         Assert.Equal("hello", savedWord.Word);
@@ -61,7 +58,6 @@ public class WordProcessorPersistenceTests
         using var test = new TestDatabase();
         using var processor = test.CreateProcessor();
         processor.RecordWord(CapturedWord.Create("hello", "EN"));
-        // До отключения НЕ сохраняем: проверяем очистку буфера в памяти.
         processor.CaptureEnabled = false;
         processor.CaptureEnabled = true;
 
@@ -78,7 +74,6 @@ public class WordProcessorPersistenceTests
     {
         using var test = new TestDatabase();
         using var processor = test.CreateProcessor();
-        // Создаём схему через приложение, затем имитируем настоящий отказ записи SQLite.
         await processor.GetTopWords();
         await using var db = test.CreateContext();
         await db.Database.ExecuteSqlRawAsync("""
@@ -93,14 +88,12 @@ public class WordProcessorPersistenceTests
         processor.RecordWord(CapturedWord.Create("world", "EN"));
         await processor.FlushAsync();
 
-        // При ошибке не должно остаться частично сохранённой порции.
         Assert.Empty(await test.ReadWordsAsync());
 
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER FailWordInsert");
-        // Восстановленный буфер должен объединиться с новыми поступлениями.
         processor.RecordWord(CapturedWord.Create("hello", "EN"));
         await processor.FlushAsync();
-        await processor.FlushAsync(); // Повтор не удваивает восстановленную порцию.
+        await processor.FlushAsync(); 
 
         var rows = await test.ReadWordsAsync();
         Assert.Equal(2, rows.Count);
@@ -121,181 +114,238 @@ public class WordProcessorPersistenceTests
         Exception? failure;
         await using (var transaction = await db.Database.BeginTransactionAsync())
         {
-            // Другая транзакция держит запись. Flush не сможет начать свою транзакцию
-            // и дождётся штатного тайм-аута (около 5 секунд), без Thread.Sleep.
             failure = await Record.ExceptionAsync(() => processor.FlushAsync());
             await transaction.RollbackAsync();
         }
 
-        // Проверяем потерю буфера независимо от того, проброшена ли ошибка наружу.
         Assert.True(failure is null or SqliteException, failure?.ToString());
         Assert.Empty(await test.ReadWordsAsync());
-        await processor.FlushAsync(); // Повторяем БЕЗ повторного RecordWord.
+        await processor.FlushAsync(); 
 
         var savedWord = Assert.Single(await test.ReadWordsAsync());
         Assert.Equal("hello", savedWord.Word);
         Assert.Equal(1, savedWord.Count);
     }
 
-    // Общая подготовка для новых тестов. Каждый using создаёт отдельную базу,
-    // а Dispose убирает её даже при падении Assert. Личная база не используется.
-    private sealed class TestDatabase : IDisposable
-    {
-        private readonly string _directory = Path.Combine(
-            Path.GetTempPath(), $"ClickStat-tests-{Guid.NewGuid():N}");
-        private readonly string _connectionString;
-        private string DbPath => Path.Combine(_directory, "key_statistics.db");
-
-        public TestDatabase()
-        {
-            Directory.CreateDirectory(_directory);
-            using var db = CreateContext();
-            _connectionString = db.Database.GetConnectionString()!;
-        }
-
-        public WordProcessor CreateProcessor() => new(
-            _directory, Path.Combine(_directory, "word-exclusions"), autoFlushEnabled: false);
-
-        public DataContext CreateContext() => new(DbPath);
-
-        public async Task<List<WordStatistics>> ReadWordsAsync()
-        {
-            await using var db = CreateContext();
-            return await db.WordStatistics.AsNoTracking().ToListAsync();
-        }
-
-        public void Dispose()
-        {
-            // Освобождаем только пул этой временной базы, не остальных тестов.
-            using var connection = new SqliteConnection(_connectionString);
-            SqliteConnection.ClearPool(connection);
-            Directory.Delete(_directory, recursive: true);
-        }
-    }
 
     [Fact]
     public async Task FlushAsync_RepeatedWord_SavesSingleRowWithTotalCount()
     {
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            $"ClickStat-tests-{Guid.NewGuid():N}");
+        using var test = new TestDatabase();
+        using var processor = test.CreateProcessor();
 
-        Directory.CreateDirectory(directory);
+        var word = CapturedWord.Create("hello", "EN");
 
-        try
-        {
-            using var processor = new WordProcessor(
-                dataDirectory: directory,
-                exclusionsDirectory: Path.Combine(directory, "word-exclusions"),
-                autoFlushEnabled: false);
+        processor.RecordWord(word);
+        processor.RecordWord(word);
+        await processor.FlushAsync();
 
-            var word = CapturedWord.Create("hello", "EN");
+        var savedWord = Assert.Single(await test.ReadWordsAsync());
 
-            processor.RecordWord(word);
-            processor.RecordWord(word);
-
-            await processor.FlushAsync();
-
-            var dbPath = Path.Combine(directory, "key_statistics.db");
-
-            await using var db = new DataContext(dbPath);
-
-            var rows = await db.WordStatistics
-                .AsNoTracking()
-                .ToListAsync();
-
-            var savedWord = Assert.Single(rows);
-
-            Assert.Equal("hello", savedWord.Word);
-            Assert.Equal("EN", savedWord.LanguageCode);
-            Assert.Equal(2, savedWord.Count);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-
-            Directory.Delete(directory, recursive: true);
-        }
+        Assert.Equal("hello", savedWord.Word);
+        Assert.Equal("EN", savedWord.LanguageCode);
+        Assert.Equal(2, savedWord.Count);
     }
+
     [Fact]
     public async Task FlushAsync_WithoutNewWords_DoesNotIncreaseCount()
     {
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            $"ClickStat-tests-{Guid.NewGuid():N}");
+        using var test = new TestDatabase();
+        using var processor = test.CreateProcessor();
 
-        Directory.CreateDirectory(directory);
+        processor.RecordWord(CapturedWord.Create("hello", "EN"));
 
-        try
-        {
-            using var processor = new WordProcessor(
-                dataDirectory: directory,
-                exclusionsDirectory: Path.Combine(directory, "word-exclusions"),
-                autoFlushEnabled: false);
+        await processor.FlushAsync();
+        await processor.FlushAsync();
 
-            var word = CapturedWord.Create("hello", "EN");
-            processor.RecordWord(word);
+        var savedWord = Assert.Single(await test.ReadWordsAsync());
 
-            await processor.FlushAsync();
-            await processor.FlushAsync();
-
-            var dbPath = Path.Combine(directory, "key_statistics.db");
-            await using var db = new DataContext(dbPath);
-
-            var rows = await db.WordStatistics.AsNoTracking().ToListAsync();
-            var savedWord = Assert.Single(rows);
-
-            Assert.Equal("hello", savedWord.Word);
-            Assert.Equal("EN", savedWord.LanguageCode);
-            Assert.Equal(1, savedWord.Count);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-            Directory.Delete(directory, recursive: true);
-        }
+        Assert.Equal("hello", savedWord.Word);
+        Assert.Equal("EN", savedWord.LanguageCode);
+        Assert.Equal(1, savedWord.Count);
     }
 
     [Fact]
     public async Task FlushAsync_NewBatch_IncreasesExistingWordCount()
     {
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            $"ClickStat-tests-{Guid.NewGuid():N}");
+        using var test = new TestDatabase();
+        using var processor = test.CreateProcessor();
 
-        Directory.CreateDirectory(directory);
+        var word = CapturedWord.Create("hello", "EN");
 
-        try
-        {
-            using var processor = new WordProcessor(
-                dataDirectory: directory,
-                exclusionsDirectory: Path.Combine(directory, "word-exclusions"),
-                autoFlushEnabled: false);
+        processor.RecordWord(word);
+        await processor.FlushAsync();
 
-            var word = CapturedWord.Create("hello", "EN");
+        processor.RecordWord(word);
+        processor.RecordWord(word);
+        await processor.FlushAsync();
 
-            processor.RecordWord(word);
-            await processor.FlushAsync();
+        var savedWord = Assert.Single(await test.ReadWordsAsync());
 
-            processor.RecordWord(word);
-            processor.RecordWord(word);
-            await processor.FlushAsync();
+        Assert.Equal("hello", savedWord.Word);
+        Assert.Equal("EN", savedWord.LanguageCode);
+        Assert.Equal(3, savedWord.Count);
+    }
+    [Fact]
+    
+    public async Task GetTopWords_ShowsOnlyWordsWithAtLeastSixOccurrences()
+    {
+        using var test = new TestDatabase();
+        using var processor = test.CreateProcessor();
 
-            var dbPath = Path.Combine(directory, "key_statistics.db");
-            await using var db = new DataContext(dbPath);
+        // Arrange: create words below, at, and above the visibility threshold.
+        for (int i = 0; i < 5; i++)
+            processor.RecordWord(CapturedWord.Create("alpha", "EN"));
 
-            var rows = await db.WordStatistics.AsNoTracking().ToListAsync();
-            var savedWord = Assert.Single(rows);
+        for (int i = 0; i < 6; i++)
+            processor.RecordWord(CapturedWord.Create("bravo", "EN"));
 
-            Assert.Equal("hello", savedWord.Word);
-            Assert.Equal("EN", savedWord.LanguageCode);
-            Assert.Equal(3, savedWord.Count);
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-            Directory.Delete(directory, recursive: true);
-        }
+        for (int i = 0; i < 7; i++)
+            processor.RecordWord(CapturedWord.Create("charlie", "EN"));
+
+        await processor.FlushAsync();
+
+        // Act: request the words displayed to the user.
+        var visibleWords = await processor.GetTopWords();
+
+        // Assert: only frequent words are visible, ordered by count descending.
+        Assert.Equal(2, visibleWords.Count);
+
+        Assert.Equal("charlie", visibleWords[0].Word);
+        Assert.Equal(7, visibleWords[0].Count);
+
+        Assert.Equal("bravo", visibleWords[1].Word);
+        Assert.Equal(6, visibleWords[1].Count);
+
+        // Hidden words must remain stored so their counts can grow.
+        var storedWords = await test.ReadWordsAsync();
+
+        Assert.Equal(3, storedWords.Count);
+
+        var alpha = Assert.Single(
+            storedWords.Where(word => word.Word == "alpha"));
+
+        Assert.Equal(5, alpha.Count);
     }
 
+    [Fact]
+    public async Task FlushAsync_PassesAccumulatedWordsToInjectedRepository()
+    {
+        using var test = new TestDatabase();
+
+        var repository = new RecordingWordStatisticsRepository();
+
+        using var processor = test.CreateProcessor(repository);
+
+        var word = CapturedWord.Create("hello", "EN");
+
+        processor.RecordWord(word);
+        processor.RecordWord(word);
+
+        await processor.FlushAsync();
+        await processor.FlushAsync();
+
+        // Only the first flush should send a batch.
+        var batch = Assert.Single(repository.SavedBatches);
+
+        // That batch should contain one word with two occurrences.
+        var entry = Assert.Single(batch);
+
+        Assert.Equal(word, entry.Key);
+        Assert.Equal(2, entry.Value);
+    }
+    
+    [Theory]
+    [InlineData("loren", "EN", 11)]
+    [InlineData("ipsum", "EN", 6)]
+    public async Task GetTopWords_ReadsWordsFromInjectedRepository(string wordText, string languageCode, int count)
+    {
+        using var test = new TestDatabase();
+
+        var repository = new RecordingWordStatisticsRepository();
+        
+        repository.WordsToRead.Add(new WordStatistics
+        {
+            Word = wordText,
+            LanguageCode = languageCode,
+            Count = count,
+            LastTyped = DateTime.Now,
+            IsKnown = false
+        });
+        
+        repository.WordsToRead.Add(new WordStatistics
+        {
+            Word = "hello",
+            LanguageCode = "EN",
+            Count = 4,
+            LastTyped = DateTime.Now,
+            IsKnown = false
+        });
+
+        using var processor = test.CreateProcessor(repository);
+
+        var visibleWords = await processor.GetTopWords();
+
+        var word = Assert.Single(visibleWords);
+
+        Assert.Equal(wordText, word.Word);
+        Assert.Equal(languageCode, word.LanguageCode);
+        Assert.Equal(count, word.Count);
+    }
+    [Fact]
+    public async Task DeleteHistoryAsync_WhenCaptureDisabled_RemovesSavedWords()
+    {
+        using var test = new TestDatabase();
+        using var processor = test.CreateProcessor();
+
+        processor.RecordWord(CapturedWord.Create("hello", "EN"));
+        processor.RecordWord(CapturedWord.Create("bonjour", "FR"));
+        await processor.FlushAsync();
+
+        // Verify that the database contains history before deletion.
+        Assert.Equal(2, (await test.ReadWordsAsync()).Count);
+
+        processor.CaptureEnabled = false;
+
+        await processor.DeleteHistoryAsync();
+
+        // Read the database directly to verify actual deletion.
+        Assert.Empty(await test.ReadWordsAsync());
+
+        // Collection should still work after history has been deleted.
+        processor.CaptureEnabled = true;
+        processor.RecordWord(CapturedWord.Create("world", "EN"));
+        await processor.FlushAsync();
+
+        var savedWord = Assert.Single(await test.ReadWordsAsync());
+
+        Assert.Equal("world", savedWord.Word);
+        Assert.Equal(1, savedWord.Count);
+    }
+    [Fact]
+    public async Task DeleteHistoryAsync_WhenCaptureEnabled_ThrowsAndKeepsHistory()
+    {
+        using var test = new TestDatabase();
+        using var processor = test.CreateProcessor();
+
+        processor.RecordWord(CapturedWord.Create("hello", "EN"));
+        await processor.FlushAsync();
+
+        // Deletion must be rejected while collection is enabled.
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => processor.DeleteHistoryAsync());
+
+        var savedWord = Assert.Single(await test.ReadWordsAsync());
+
+        Assert.Equal("hello", savedWord.Word);
+        Assert.Equal(1, savedWord.Count);
+
+        // A rejected deletion must release the gate and allow later saves.
+        processor.RecordWord(CapturedWord.Create("hello", "EN"));
+        await processor.FlushAsync();
+
+        savedWord = Assert.Single(await test.ReadWordsAsync());
+
+        Assert.Equal(2, savedWord.Count);
+    }
 }

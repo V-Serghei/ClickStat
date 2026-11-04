@@ -17,10 +17,10 @@ public sealed class HourlyActivityProcessor : IDisposable
     private readonly string _dbPath;
     private readonly Timer  _timer;
     private readonly object _lock = new();
-    private readonly object _schemaGate = new();
+    private readonly object _slotsGate = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private readonly Dictionary<int, int> _buffer = new(); // Id → count delta
-    private bool _schemaReady;
+    private bool _slotsReady;
 
     public HourlyActivityProcessor()
     {
@@ -49,19 +49,10 @@ public sealed class HourlyActivityProcessor : IDisposable
 
     private void EnsureAllSlots(DataContext ctx)
     {
-        lock (_schemaGate)
+        lock (_slotsGate)
         {
-            if (_schemaReady)
+            if (_slotsReady)
                 return;
-
-            ctx.Database.EnsureCreated();
-            ctx.Database.ExecuteSqlRaw(@"
-                CREATE TABLE IF NOT EXISTS HourlyActivities (
-                    Id        INTEGER PRIMARY KEY,
-                    DayOfWeek INTEGER NOT NULL,
-                    Hour      INTEGER NOT NULL,
-                    Count     INTEGER NOT NULL DEFAULT 0
-                )");
 
             for (int d = 0; d < 7; d++)
             for (int h = 0; h < 24; h++)
@@ -72,7 +63,7 @@ public sealed class HourlyActivityProcessor : IDisposable
                     id, d, h);
             }
 
-            _schemaReady = true;
+            _slotsReady = true;
         }
     }
 

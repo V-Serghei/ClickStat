@@ -197,7 +197,6 @@ public sealed class GamepadMonitorService : IDisposable
         _isInitialized = true;
         try
         {
-            EnsureSchema();
             LoadPersistedDevicesLocked();
         }
         catch
@@ -473,42 +472,6 @@ public sealed class GamepadMonitorService : IDisposable
         _moveBuffer[device.DeviceId] = new GamepadMoveDelta(device.DisplayName, device.DeviceType, 1);
     }
 
-    private void EnsureSchema()
-    {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
-        using var pragmaCommand = connection.CreateCommand();
-        pragmaCommand.CommandText = """
-            PRAGMA busy_timeout = 5000;
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            """;
-        pragmaCommand.ExecuteNonQuery();
-
-        using var buttonCommand = connection.CreateCommand();
-        buttonCommand.CommandText = @"
-            CREATE TABLE IF NOT EXISTS GamepadButtonStatistics (
-                DeviceId   TEXT NOT NULL,
-                ButtonName TEXT NOT NULL,
-                DisplayName TEXT NOT NULL,
-                DeviceType INTEGER NOT NULL,
-                Count      INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (DeviceId, ButtonName)
-            )";
-        buttonCommand.ExecuteNonQuery();
-
-        using var deviceCommand = connection.CreateCommand();
-        deviceCommand.CommandText = @"
-            CREATE TABLE IF NOT EXISTS GamepadDeviceStatistics (
-                DeviceId        TEXT PRIMARY KEY,
-                DisplayName     TEXT NOT NULL,
-                DeviceType      INTEGER NOT NULL,
-                TotalStickMoves INTEGER NOT NULL DEFAULT 0
-            )";
-        deviceCommand.ExecuteNonQuery();
-    }
-
     private void LoadPersistedDevices()
     {
         lock (_gate)
@@ -519,7 +482,6 @@ public sealed class GamepadMonitorService : IDisposable
 
     private void LoadPersistedDevicesLocked()
     {
-        EnsureSchema();
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
 
@@ -599,7 +561,6 @@ public sealed class GamepadMonitorService : IDisposable
     {
         try
         {
-            EnsureSchema();
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
 
@@ -658,7 +619,6 @@ public sealed class GamepadMonitorService : IDisposable
 
         try
         {
-            EnsureSchema();
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
             using var transaction = connection.BeginTransaction();

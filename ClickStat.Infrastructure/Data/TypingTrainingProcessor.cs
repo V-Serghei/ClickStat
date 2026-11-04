@@ -28,8 +28,6 @@ public sealed class TypingTrainingProcessor
 {
     private const int RecentLimit = 60;
     private readonly string _connectionString;
-    private readonly object _schemaGate = new();
-    private bool _schemaReady;
 
     public TypingTrainingProcessor()
     {
@@ -50,7 +48,6 @@ public sealed class TypingTrainingProcessor
         double wpm,
         int durationSeconds)
     {
-        EnsureTable();
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -74,7 +71,6 @@ public sealed class TypingTrainingProcessor
 
     public async Task<IReadOnlyList<TypingTrainingResult>> GetRecentAsync()
     {
-        EnsureTable();
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -96,7 +92,6 @@ public sealed class TypingTrainingProcessor
 
     public async Task<IReadOnlyDictionary<string, TypingTrainingSummary>> GetSummaryByLanguageAsync()
     {
-        EnsureTable();
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -127,45 +122,6 @@ public sealed class TypingTrainingProcessor
         }
 
         return result;
-    }
-
-    private void EnsureTable()
-    {
-        lock (_schemaGate)
-        {
-            if (_schemaReady)
-                return;
-
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = """
-                PRAGMA busy_timeout = 5000;
-                PRAGMA journal_mode = WAL;
-                PRAGMA synchronous = NORMAL;
-
-                CREATE TABLE IF NOT EXISTS TypingTrainingResults (
-                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    Language TEXT NOT NULL,
-                    TextLength INTEGER NOT NULL,
-                    CorrectChars INTEGER NOT NULL,
-                    Errors INTEGER NOT NULL,
-                    Accuracy REAL NOT NULL,
-                    Cpm REAL NOT NULL,
-                    Wpm REAL NOT NULL,
-                    DurationSeconds INTEGER NOT NULL,
-                    CompletedAt TEXT NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS IX_TypingTrainingResults_Language
-                ON TypingTrainingResults (Language);
-
-                CREATE INDEX IF NOT EXISTS IX_TypingTrainingResults_CompletedAt
-                ON TypingTrainingResults (CompletedAt);
-                """;
-            command.ExecuteNonQuery();
-            _schemaReady = true;
-        }
     }
 
     private static TypingTrainingResult ReadResult(SqliteDataReader reader) =>

@@ -32,7 +32,6 @@ public sealed class WordExclusionCatalogTests : IDisposable
 
         WriteRussianRules("куда");
 
-        // Файл изменён, но в памяти пока прежние правила.
         Assert.True(catalog.IsWordExcluded("по", "RU"));
 
         Assert.Null(catalog.Reload());

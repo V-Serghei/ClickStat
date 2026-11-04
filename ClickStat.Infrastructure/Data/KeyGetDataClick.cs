@@ -17,8 +17,6 @@ public class KeyGetDataClick
 
         _dbPath = Path.Combine(folderPath, "key_statistics.db");
 
-        using var context = new DataContext(_dbPath);
-        context.Database.EnsureCreated();
     }
 
     public async Task<List<KeyStatistics>> GetKeyStatistics()

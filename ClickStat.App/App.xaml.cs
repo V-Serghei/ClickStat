@@ -16,6 +16,7 @@ namespace ClickStat.App;
 public partial class App : Application
 {
     private static IServiceProvider ServiceProvider { get; set; } = null!;
+    private bool _applicationReady;
 
     public App()
     {
@@ -28,9 +29,26 @@ public partial class App : Application
         ViewModelLocator.Current.ServiceProvider = ServiceProvider;
     }
 
-    private void Application_Startup(object sender, StartupEventArgs e)
+    private async void Application_Startup(object sender, StartupEventArgs e)
     {
         PerformanceLog.Record("event", "application.start");
+        try
+        {
+            var dbPath = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                "KeyClick", "key_statistics.db");
+            await DatabaseInitializer.InitializeAsync(dbPath);
+        }
+        catch (Exception ex)
+        {
+            PerformanceLog.Record("error", "startup.database." + ex.GetType().Name);
+            MessageBox.Show(
+                string.Format(LocalizationService.Instance["Database.StartupError"], ex.Message),
+                "ClickStat", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+
         MainWindow mainWindow;
         using (PerformanceLog.Measure("startup.resolve_window"))
             mainWindow = ServiceProvider.GetRequiredService<MainWindow>();
@@ -38,6 +56,7 @@ public partial class App : Application
         var trayService = ServiceProvider.GetRequiredService<ITrayService>();
         trayService.Initialize(mainWindow);
         mainWindow.Show();
+        _applicationReady = true;
         PerformanceLog.Record("event", "startup.window_shown");
         _ = Dispatcher.BeginInvoke(() =>
         {
@@ -124,6 +143,8 @@ public partial class App : Application
     private void Application_Exit(object sender, ExitEventArgs e)
     {
         PerformanceLog.Record("event", "application.exit");
+        // A migration failure must not instantiate processors or start their timers during shutdown.
+        if (!_applicationReady) return;
         if (ServiceProvider.GetRequiredService<IMouseMonitorService>() is IDisposable mouseMonitor)
             mouseMonitor.Dispose();
         var key   = ServiceProvider.GetRequiredService<ISavingClick>();
