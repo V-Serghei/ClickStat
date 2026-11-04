@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
@@ -24,8 +25,7 @@ internal sealed class TestDatabase : IDisposable
 
     public WordProcessor CreateProcessor(
         IWordStatisticsRepository? repository = null) => new(
-        _directory,
-        Path.Combine(_directory, "word-exclusions"),
+        paths: new AppPaths(_directory, _directory),
         autoFlushEnabled: false,
         repository: repository);
     

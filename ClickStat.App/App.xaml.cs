@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Windows.Threading;
 using ClickStat.Core.Interfaces;
 using ClickStat.Core.Services;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data;
 using ClickStat.Infrastructure.Diagnostics;
 using ClickStat.Infrastructure.InputMonitoring;
@@ -34,10 +35,9 @@ public partial class App : Application
         PerformanceLog.Record("event", "application.start");
         try
         {
-            var dbPath = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-                "KeyClick", "key_statistics.db");
-            await DatabaseInitializer.InitializeAsync(dbPath);
+            var paths = ServiceProvider.GetRequiredService<AppPaths>();
+
+            await DatabaseInitializer.InitializeAsync(paths.DatabasePath);
         }
         catch (Exception ex)
         {
@@ -98,6 +98,7 @@ public partial class App : Application
 
     private static void ConfigureServices(IServiceCollection s)
     {
+        s.AddSingleton(AppPaths.CreateDefault());
         // Core infrastructure
         s.AddSingleton<IStartupService, StartupService>();
         s.AddSingleton<ITrayService, TrayService>();

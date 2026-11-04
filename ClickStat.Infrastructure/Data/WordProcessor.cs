@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using ClickStat.Infrastructure.Data.Repositories;
@@ -37,27 +38,29 @@ public sealed class WordProcessor : IDisposable
     private readonly Dictionary<CapturedWord, int> _words = new();
     private volatile bool _captureEnabled;
     private readonly IWordStatisticsRepository _repository;
-    
-    public WordProcessor()
-        : this(
-            Path.Combine(
-                Environment.GetFolderPath(
-                    Environment.SpecialFolder.MyDocuments),
-                "KeyClick"),
-            Path.Combine(AppContext.BaseDirectory, "word-exclusions")) { }
+    public WordProcessor(AppPaths paths)
+        : this(paths, autoFlushEnabled: true)
+    {
+    }
     
     internal WordProcessor(
-        string dataDirectory,
-        string exclusionsDirectory,
-        bool autoFlushEnabled = true,
+        AppPaths paths,
+        bool autoFlushEnabled,
         IWordStatisticsRepository? repository = null)
     {
-        Directory.CreateDirectory(dataDirectory);
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _dbPath = Path.Combine(dataDirectory, "key_statistics.db");
-        _repository = repository ?? new SqliteWordStatisticsRepository(_dbPath);
-        _captureSettingPath = Path.Combine(dataDirectory, "word-capture.txt");
-        _exclusions = new WordExclusionCatalog(exclusionsDirectory);
+        Directory.CreateDirectory(paths.DataDirectory);
+
+        _dbPath = paths.DatabasePath;
+        _captureSettingPath = paths.WordCaptureSettingsPath;
+
+        _repository = repository
+                      ?? new SqliteWordStatisticsRepository(_dbPath);
+
+        _exclusions = new WordExclusionCatalog(
+            paths.WordExclusionsDirectory);
+
         _autoFlushEnabled = autoFlushEnabled;
 
         try
