@@ -3,12 +3,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using ClickStat.Infrastructure.Configuration;
-using ClickStat.Infrastructure.Data.Context;
+using ClickStat.Infrastructure.Data.Abstractions;
 using ClickStat.Infrastructure.Data.Model;
 using ClickStat.Infrastructure.Data.Repositories;
 using ClickStat.Infrastructure.Diagnostics;
 using ClickStat.Infrastructure.Services;
-using Microsoft.EntityFrameworkCore;
 using Timer = System.Timers.Timer;
 using ClickStat.Infrastructure.Data.Words;
 
@@ -26,8 +25,7 @@ public sealed class WordProcessor : IDisposable
     private const int VisibleMinimumCount  = 6;
     private readonly WordExclusionCatalog _exclusions;
     private readonly bool _autoFlushEnabled;
-    private readonly string _dbPath;
-    private readonly string _captureSettingPath;
+    private readonly IWordCaptureSettings _captureSettings;
     private readonly Timer  _timer;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
@@ -35,7 +33,7 @@ public sealed class WordProcessor : IDisposable
     // In-memory buffers
     private readonly StringBuilder              _buffer   = new();
     private string _currentWordLanguageCode = "UND";
-    private readonly Dictionary<CapturedWord, int> _words = new();
+    private readonly IWordCounterBuffer _wordCounter;
     private volatile bool _captureEnabled;
     private readonly IWordStatisticsRepository _repository;
     public WordProcessor(AppPaths paths)
@@ -46,37 +44,27 @@ public sealed class WordProcessor : IDisposable
     internal WordProcessor(
         AppPaths paths,
         bool autoFlushEnabled,
-        IWordStatisticsRepository? repository = null)
+        IWordStatisticsRepository? repository = null,
+        IWordCounterBuffer? wordCounter = null,
+        IWordCaptureSettings? captureSettings = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
 
         Directory.CreateDirectory(paths.DataDirectory);
 
-        _dbPath = paths.DatabasePath;
-        _captureSettingPath = paths.WordCaptureSettingsPath;
+        _captureSettings = captureSettings ?? new FileWordCaptureSettings(paths.WordCaptureSettingsPath);
+
+        _wordCounter = wordCounter ?? new WordCounterBuffer();
 
         _repository = repository
-                      ?? new SqliteWordStatisticsRepository(_dbPath);
+                      ?? new SqliteWordStatisticsRepository(paths.DatabasePath);
 
         _exclusions = new WordExclusionCatalog(
             paths.WordExclusionsDirectory);
 
         _autoFlushEnabled = autoFlushEnabled;
 
-        try
-        {
-            _captureEnabled =
-                !File.Exists(_captureSettingPath) ||
-                File.ReadAllText(_captureSettingPath).Trim() != "0";
-        }
-        catch (IOException)
-        {
-            _captureEnabled = true;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            _captureEnabled = true;
-        }
+        _captureEnabled = _captureSettings.Load();
 
         ReloadExclusions();
 
@@ -113,20 +101,14 @@ public sealed class WordProcessor : IDisposable
                 _buffer.Clear();
                 if (!value)
                 {
-                    _words.Clear();
+                    _wordCounter.Clear();
                     _timer.Stop();
                 }
                 else if (_autoFlushEnabled)
                     _timer.Start();
             }
 
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(_captureSettingPath)!);
-                File.WriteAllText(_captureSettingPath, value ? "1" : "0");
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            _captureSettings.Save(value);
         }
     }
 
@@ -251,10 +233,6 @@ public sealed class WordProcessor : IDisposable
     }
 
     // ── Internal ──────────────────────────────────────────────────────────
-    private static bool IsAcceptableWord(string? raw)
-    {
-        return WordCandidateFilter.IsWordCandidate(raw);
-    }
 
     private void CompleteWord()
     {
@@ -286,7 +264,7 @@ public sealed class WordProcessor : IDisposable
             if (!_exclusions.IsWordExcluded(
                     word.Text, word.LanguageCode))
             {
-                _words[word] = _words.GetValueOrDefault(word) + 1;
+                _wordCounter.Add(word);
             }
 
             PerformanceLog.CountWord();
@@ -311,30 +289,30 @@ public sealed class WordProcessor : IDisposable
 
     private async Task FlushCore()
     {
-        Dictionary<CapturedWord, int> wordSnap;
+        Dictionary<CapturedWord, int> batch;
         lock (_lock)
         {
-            if (!_captureEnabled) return;
-            if (_words.Count == 0 ) return;
-            wordSnap = new Dictionary<CapturedWord, int>(_words);
-            _words.Clear(); 
+            if (!_captureEnabled)
+                return;
+            batch = _wordCounter.Take();
         }
-
+        if (batch.Count == 0)
+            return;
         try
         {
-            await _repository.SaveBatchAsync(wordSnap);
+            await _repository.SaveBatchAsync(batch);
         }
         catch (Exception ex)
         {
-            // Disposing an uncommitted transaction rolls it back before recovery.
-            PerformanceLog.Record("error", "words.flush." + ex.GetType().Name);
-            // Restore data on failure
+            PerformanceLog.Record(
+                "error",
+                "words.flush." + ex.GetType().Name);
+
             lock (_lock)
             {
+                // Disabling capture discards pending counts.
                 if (_captureEnabled)
-                {
-                    foreach (var (k, v) in wordSnap)   _words[k]   = _words.GetValueOrDefault(k)   + v;
-                }
+                    _wordCounter.Restore(batch);
             }
         }
     }
@@ -345,10 +323,7 @@ public sealed class WordProcessor : IDisposable
         await _flushGate.WaitAsync();
         try
         {
-            await Task.Run(() =>
-            {
-                CleanInvalidHistory();
-            });
+            await _repository.DeleteInvalidWordsAsync();
         }
         finally { _flushGate.Release(); }
     }
@@ -363,19 +338,6 @@ public sealed class WordProcessor : IDisposable
             await _repository.DeleteHistoryAsync();
         }
         finally { _flushGate.Release(); }
-    }
-
-    private void CleanInvalidHistory()
-    {
-        using var ctx = new DataContext(_dbPath);
-
-        var words = ctx.WordStatistics.ToList();
-        var invalidWords = words.Where(w => !IsAcceptableWord(w.Word)).ToList();
-        if (invalidWords.Count > 0)
-            ctx.WordStatistics.RemoveRange(invalidWords);
-
-        if (invalidWords.Count > 0)
-            ctx.SaveChanges();
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

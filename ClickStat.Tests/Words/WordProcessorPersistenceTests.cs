@@ -8,6 +8,28 @@ namespace ClickStat.Tests.Words;
 public class WordProcessorPersistenceTests
 {
     [Fact]
+    public void CaptureEnabled_IsRestoredByAnotherProcessor()
+    {
+        using var test = new TestDatabase();
+
+        using (var first = test.CreateProcessor())
+        {
+            first.CaptureEnabled = false;
+        }
+
+        using (var second = test.CreateProcessor())
+        {
+            Assert.False(second.CaptureEnabled);
+
+            second.CaptureEnabled = true;
+        }
+
+        using var third = test.CreateProcessor();
+
+        Assert.True(third.CaptureEnabled);
+    }
+
+    [Fact]
     public async Task FlushAsync_SameTextInDifferentLanguages_SavesSeparateRows()
     {
         using var test = new TestDatabase();
@@ -187,7 +209,7 @@ public class WordProcessorPersistenceTests
         Assert.Equal(3, savedWord.Count);
     }
     [Fact]
-    
+
     public async Task GetTopWords_ShowsOnlyWordsWithAtLeastSixOccurrences()
     {
         using var test = new TestDatabase();
@@ -254,7 +276,7 @@ public class WordProcessorPersistenceTests
         Assert.Equal(word, entry.Key);
         Assert.Equal(2, entry.Value);
     }
-    
+
     [Theory]
     [InlineData("loren", "EN", 11)]
     [InlineData("ipsum", "EN", 6)]
@@ -263,7 +285,7 @@ public class WordProcessorPersistenceTests
         using var test = new TestDatabase();
 
         var repository = new RecordingWordStatisticsRepository();
-        
+
         repository.WordsToRead.Add(new WordStatistics
         {
             Word = wordText,
@@ -271,7 +293,7 @@ public class WordProcessorPersistenceTests
             Count = count,
             LastTyped = DateTime.Now
         });
-        
+
         repository.WordsToRead.Add(new WordStatistics
         {
             Word = "hello",
@@ -345,5 +367,160 @@ public class WordProcessorPersistenceTests
         savedWord = Assert.Single(await test.ReadWordsAsync());
 
         Assert.Equal(2, savedWord.Count);
+    }
+
+    [Fact]
+    public async Task AnalyzeHistoryAsync_CallsRepositoryCleanup()
+    {
+        using var test = new TestDatabase();
+        var repository = new RecordingWordStatisticsRepository();
+        using var processor = test.CreateProcessor(repository);
+
+        await processor.AnalyzeHistoryAsync();
+
+        Assert.Equal(1, repository.DeleteInvalidWordsCallCount);
+    }
+
+    [Fact]
+    public async Task AnalyzeHistoryAsync_RemovesInvalidWords_PreservesValidData()
+    {
+        using var test = new TestDatabase();
+        var lastTyped = new DateTime(2026, 11, 5, 12, 0, 0);
+
+        // Insert directly: normal capture would reject the invalid word.
+        await using (var db = test.CreateContext())
+        {
+            db.WordStatistics.AddRange(
+                new WordStatistics
+                {
+                    Word = "кассса",
+                    LanguageCode = "RU",
+                    Count = 17,
+                    LastTyped = lastTyped
+                },
+                new WordStatistics
+                {
+                    Word = "ааааа",
+                    LanguageCode = "RU",
+                    Count = 20,
+                    LastTyped = lastTyped
+                });
+
+            await db.SaveChangesAsync();
+        }
+
+        using var processor = test.CreateProcessor();
+
+        await processor.AnalyzeHistoryAsync();
+
+        var rows = await test.ReadWordsAsync();
+        var savedWord = Assert.Single(rows);
+
+        Assert.Equal("кассса", savedWord.Word);
+        Assert.Equal("RU", savedWord.LanguageCode);
+        Assert.Equal(17, savedWord.Count);
+        Assert.Equal(lastTyped, savedWord.LastTyped);
+    }
+
+    [Fact]
+    public async Task AnalyzeHistoryAsync_CleansMultipleBatches()
+    {
+        using var test = new TestDatabase();
+        var lastTyped = new DateTime(2026, 11, 5, 12, 0, 0);
+
+        // Insert directly: normal capture would reject the invalid word.
+        await using (var db = test.CreateContext())
+        {
+            for (var i = 0; i < 1200; i++)
+            {
+                db.WordStatistics.Add(new WordStatistics
+                {
+                    Word = $"aaaaa{i}",
+                    LanguageCode = "EN",
+                    Count = 10,
+                    LastTyped = new DateTime(2026, 11, 5)
+                });
+            }
+
+            db.WordStatistics.Add(
+                new WordStatistics
+                {
+                    Word = "hello",
+                    LanguageCode = "EN",
+                    Count = 17,
+                    LastTyped = lastTyped
+                });
+            await db.SaveChangesAsync();
+        }
+
+        using var processor = test.CreateProcessor();
+
+        await processor.AnalyzeHistoryAsync();
+
+        var rows = await test.ReadWordsAsync();
+        var savedWord = Assert.Single(rows);
+
+
+        Assert.Equal("hello", savedWord.Word);
+        Assert.Equal("EN", savedWord.LanguageCode);
+        Assert.Equal(17, savedWord.Count);
+        Assert.Equal(lastTyped, savedWord.LastTyped);
+    }
+
+    [Fact]
+    public async Task AnalyzeHistoryAsync_MixedBatches_PreservesValidWordsWithoutSkippingInvalidRows()
+    {
+        using var test = new TestDatabase();
+        var lastTyped = new DateTime(2026, 11, 5, 12, 0, 0);
+
+        await using (var db = test.CreateContext())
+        {
+            // This valid word sorts before the invalid rows and survives the first batch.
+            db.WordStatistics.Add(new WordStatistics
+            {
+                Word = "aaa",
+                LanguageCode = "EN",
+                Count = 23,
+                LastTyped = lastTyped
+            });
+
+            // Multiple batches expose incorrect offsets after rows are deleted.
+            for (var i = 0; i < 1200; i++)
+            {
+                db.WordStatistics.Add(new WordStatistics
+                {
+                    Word = $"aaaaa{i}",
+                    LanguageCode = "EN",
+                    Count = 10,
+                    LastTyped = lastTyped
+                });
+            }
+
+            db.WordStatistics.Add(new WordStatistics
+            {
+                Word = "hello",
+                LanguageCode = "EN",
+                Count = 17,
+                LastTyped = lastTyped
+            });
+
+            await db.SaveChangesAsync();
+        }
+
+        using var processor = test.CreateProcessor();
+        await processor.AnalyzeHistoryAsync();
+
+        var rows = await test.ReadWordsAsync();
+        Assert.Equal(2, rows.Count);
+
+        var first = Assert.Single(rows.Where(word => word.Word == "aaa"));
+        Assert.Equal("EN", first.LanguageCode);
+        Assert.Equal(23, first.Count);
+        Assert.Equal(lastTyped, first.LastTyped);
+
+        var last = Assert.Single(rows.Where(word => word.Word == "hello"));
+        Assert.Equal("EN", last.LanguageCode);
+        Assert.Equal(17, last.Count);
+        Assert.Equal(lastTyped, last.LastTyped);
     }
 }

@@ -4,7 +4,7 @@ using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using ClickStat.Infrastructure.Data.Repositories;
+using ClickStat.Infrastructure.Data.Abstractions;
 
 namespace ClickStat.Tests.Helpers;
 

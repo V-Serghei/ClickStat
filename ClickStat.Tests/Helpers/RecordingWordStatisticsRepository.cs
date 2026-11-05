@@ -1,5 +1,5 @@
 using ClickStat.Infrastructure.Data.Model;
-using ClickStat.Infrastructure.Data.Repositories;
+using ClickStat.Infrastructure.Data.Abstractions;
 
 namespace ClickStat.Tests.Helpers;
 
@@ -9,6 +9,7 @@ internal sealed class RecordingWordStatisticsRepository
     public List<Dictionary<CapturedWord, int>> SavedBatches { get; } = [];
     public List<WordStatistics> WordsToRead { get; } = [];
     public int DeleteHistoryCallCount { get; private set; }
+    public int DeleteInvalidWordsCallCount { get; private set; }
 
     
     public Task SaveBatchAsync(
@@ -38,6 +39,13 @@ internal sealed class RecordingWordStatisticsRepository
         DeleteHistoryCallCount++;
         WordsToRead.Clear();
         
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteInvalidWordsAsync()
+    {
+        DeleteInvalidWordsCallCount++;
+
         return Task.CompletedTask;
     }
 }
