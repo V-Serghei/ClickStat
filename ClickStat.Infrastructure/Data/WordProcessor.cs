@@ -234,6 +234,14 @@ public sealed class WordProcessor : IDisposable
 
     // ── DB data access ────────────────────────────────────────────────────
 
+    public Task<WordStatisticsSummary> GetStatisticsAsync(string languageCode, int limit = 200)
+    {
+        var code = InputLanguageCode.Normalize(languageCode);
+        return _repository.GetStatisticsAsync(
+            code, VisibleMinimumCount, Math.Clamp(limit, 0, 200),
+            _exclusions.GetExcludedWords(code));
+    }
+
     public async Task<List<WordStatistics>> GetTopWords(int limit = 50)
     {
         var result = new List<WordStatistics>();

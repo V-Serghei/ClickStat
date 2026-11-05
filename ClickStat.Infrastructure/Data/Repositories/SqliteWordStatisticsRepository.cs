@@ -2,6 +2,7 @@ using ClickStat.Infrastructure.Data.Abstractions;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using ClickStat.Infrastructure.Data.Words;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace ClickStat.Infrastructure.Data.Repositories;
@@ -47,6 +48,45 @@ public sealed class SqliteWordStatisticsRepository(string dbPath)
         {
             yield return word;
         }
+    }
+
+    public async Task<WordStatisticsSummary> GetStatisticsAsync(
+        string languageCode, int minimumCount, int limit,
+        IReadOnlyCollection<string> excludedWords)
+    {
+        await using var db = new DataContext(_dbPath);
+        await db.Database.OpenConnectionAsync();
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+
+        // Match the in-memory exclusions, including case-insensitive Cyrillic text.
+        connection.CreateCollation("WORD_EXCLUSIONS", (left, right) =>
+            StringComparer.OrdinalIgnoreCase.Compare(left?.Trim(), right?.Trim()));
+
+        var exclusions = excludedWords.ToArray();
+        var query = db.WordStatistics.AsNoTracking()
+            .Where(word => word.LanguageCode == languageCode && word.Count >= minimumCount);
+
+        if (exclusions.Length > 0)
+            query = query.Where(word => !exclusions.Contains(
+                EF.Functions.Collate(word.Word, "WORD_EXCLUSIONS")));
+
+        // Keep the totals and the displayed list on the same database snapshot.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var totals = await query.GroupBy(word => 1)
+            .Select(group => new
+            {
+                UniqueCount = group.Count(),
+                TotalTyped = group.Sum(word => (long)word.Count)
+            })
+            .SingleOrDefaultAsync();
+
+        var words = await query.OrderByDescending(word => word.Count)
+            .ThenBy(word => word.Word)
+            .Take(Math.Max(0, limit))
+            .ToListAsync();
+
+        await transaction.CommitAsync();
+        return new WordStatisticsSummary(words, totals?.UniqueCount ?? 0, totals?.TotalTyped ?? 0);
     }
 
     public async Task DeleteHistoryAsync()

@@ -44,6 +44,11 @@ public sealed class DefaultWordExclusionsTests
         var visible = Assert.Single(await processor.GetTopWords());
         Assert.Equal(retained, visible.Word);
         Assert.Equal(6, visible.Count);
+
+        var statistics = await processor.GetStatisticsAsync(language);
+        Assert.Equal(retained, Assert.Single(statistics.Words).Word);
+        Assert.Equal(1, statistics.UniqueCount);
+        Assert.Equal(6L, statistics.TotalTyped);
     }
 
     [Fact]

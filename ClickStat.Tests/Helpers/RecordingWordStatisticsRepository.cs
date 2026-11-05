@@ -11,6 +11,7 @@ internal sealed class RecordingWordStatisticsRepository
     public int DeleteHistoryCallCount { get; private set; }
     public int DeleteInvalidWordsCallCount { get; private set; }
     public Func<Task>? SaveBehavior { get; set; }
+    public Func<string, Task<WordStatisticsSummary>>? StatisticsBehavior { get; set; }
 
     
     public async Task SaveBatchAsync(
@@ -34,6 +35,25 @@ internal sealed class RecordingWordStatisticsRepository
         {
             yield return word;
         }
+    }
+
+    public Task<WordStatisticsSummary> GetStatisticsAsync(
+        string languageCode, int minimumCount, int limit,
+        IReadOnlyCollection<string> excludedWords)
+    {
+        if (StatisticsBehavior is not null)
+            return StatisticsBehavior(languageCode);
+
+        var exclusions = new HashSet<string>(excludedWords, StringComparer.OrdinalIgnoreCase);
+        var words = WordsToRead
+            .Where(word => word.LanguageCode == languageCode && word.Count >= minimumCount)
+            .Where(word => !exclusions.Contains(word.Word.Trim()))
+            .OrderByDescending(word => word.Count)
+            .ThenBy(word => word.Word, StringComparer.Ordinal)
+            .ToList();
+
+        return Task.FromResult(new WordStatisticsSummary(
+            words.Take(Math.Max(0, limit)).ToList(), words.Count, words.Sum(word => (long)word.Count)));
     }
 
     public Task DeleteHistoryAsync()

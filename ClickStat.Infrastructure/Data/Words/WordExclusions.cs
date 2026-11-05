@@ -68,6 +68,8 @@ public sealed class WordExclusions
         return _words.Contains(word.Trim());
     }
 
+    public string[] GetWords() => _words.ToArray();
+
     private static HashSet<string> CreateSet(string[] values)
     {
         return new HashSet<string>(

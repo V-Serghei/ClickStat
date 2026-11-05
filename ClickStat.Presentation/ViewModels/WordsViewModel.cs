@@ -36,9 +36,7 @@ public class WordsViewModel : INotifyPropertyChanged
     public ObservableCollection<WordLanguageOption> Languages { get; } = new();
     public LocalizationService Loc => LocalizationService.Instance;
 
-    private List<WordStatistics> _allWords = new();
-
-    public int TotalTyped
+    public long TotalTyped
     {
         get;
         set
@@ -87,33 +85,48 @@ public class WordsViewModel : INotifyPropertyChanged
         RefreshLanguageOptions();
     }
 
-    public async Task LoadAsync()
+    public Task LoadAsync()
     {
-        if (IsLoading || !_wordProcessor.CaptureEnabled) return;
+        if (IsLoading || !_wordProcessor.CaptureEnabled) return Task.CompletedTask;
+        RefreshLanguageOptions();
+        return LoadSelectedLanguageAsync(refreshHistory: true);
+    }
+
+    private async Task LoadSelectedLanguageAsync(bool refreshHistory)
+    {
+        if (!_wordProcessor.CaptureEnabled || SelectedLanguage is null) return;
+        var languageCode = SelectedLanguage.Code;
         using var timing = ClickStat.Infrastructure.Diagnostics.PerformanceLog.Measure("words.load_view");
         int version = ++_loadVersion;
         IsLoading = true;
         LoadFailed = false;
+        TopWords.Clear();
+        TotalTyped = 0;
+        UniqueCount = 0;
         await Task.Yield();
         try
         {
             var loaded = await Task.Run(async () =>
             {
-                var exclusionsError = _wordProcessor.ReloadExclusions();
-                await _wordProcessor.FlushAsync();
-                await _wordProcessor.AnalyzeHistoryAsync();
-                var words = await _wordProcessor.GetTopWords(1000);
+                string? exclusionsError = null;
+                if (refreshHistory)
+                {
+                    exclusionsError = _wordProcessor.ReloadExclusions();
+                    await _wordProcessor.FlushAsync();
+                    await _wordProcessor.AnalyzeHistoryAsync();
+                }
+                var statistics = await _wordProcessor.GetStatisticsAsync(languageCode);
                 return (
-                    Words: words,
+                    Statistics: statistics,
                     ExclusionsError: exclusionsError);
             });
 
             if (version != _loadVersion || !_wordProcessor.CaptureEnabled) return;
 
-            _allWords = loaded.Words;
-            ExclusionsError = loaded.ExclusionsError;
-            RefreshLanguageOptions();
-            ApplyLanguageFilter();
+            if (refreshHistory) ExclusionsError = loaded.ExclusionsError;
+            foreach (var word in loaded.Statistics.Words) TopWords.Add(word);
+            TotalTyped = loaded.Statistics.TotalTyped;
+            UniqueCount = loaded.Statistics.UniqueCount;
         }
         catch (Exception)
         {
@@ -127,7 +140,6 @@ public class WordsViewModel : INotifyPropertyChanged
         _loadVersion++;
         IsLoading = false;
         LoadFailed = false;
-        _allWords.Clear();
         TopWords.Clear();
         TotalTyped = 0;
         UniqueCount = 0;
@@ -135,8 +147,9 @@ public class WordsViewModel : INotifyPropertyChanged
 
     private void SetLanguage(WordLanguageOption language)
     {
+        if (SelectedLanguage?.Code == language.Code) return;
         SelectedLanguage = language;
-        ApplyLanguageFilter();
+        _ = LoadSelectedLanguageAsync(refreshHistory: false);
     }
 
     private void RefreshLanguageOptions()
@@ -151,23 +164,6 @@ public class WordsViewModel : INotifyPropertyChanged
             ?? Languages.FirstOrDefault(x => x.Code.Equals("RU", StringComparison.OrdinalIgnoreCase))
             ?? Languages.FirstOrDefault()
             ?? new WordLanguageOption(CultureInfo.GetCultureInfo("en-US"));
-    }
-
-    private void ApplyLanguageFilter()
-    {
-        var selected = SelectedLanguage;
-        var words = selected == null
-            ? new List<WordStatistics>()
-            : _allWords
-                .Where(w => selected.MatchesWord(w))
-                .OrderByDescending(w => w.Count)
-                .ToList();
-
-        TopWords.Clear();
-        foreach (var word in words.Take(120)) TopWords.Add(word);
-
-        TotalTyped = words.Sum(w => w.Count);
-        UniqueCount = words.Count;
     }
 
     private static IEnumerable<CultureInfo> GetInstalledCultures()
