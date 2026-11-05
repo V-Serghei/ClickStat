@@ -558,4 +558,40 @@ public class WordProcessorPersistenceTests
         Assert.Equal(CapturedWord.Create("world", "EN"), entry.Key);
         Assert.Equal(1, entry.Value);
     }
+    
+    [Fact]
+    public async Task OnApplicationExitAsync_SavesPendingWords_RejectsNewWords()
+    {
+        using var test = new TestDatabase();
+        var repository = new RecordingWordStatisticsRepository();
+        using var processor = test.CreateProcessor(repository);
+
+        var acceptedWord = CapturedWord.Create("hello", "EN");
+        var rejectedWord = CapturedWord.Create("world", "EN");
+
+        processor.RecordWord(acceptedWord);
+
+        repository.SaveBehavior = () =>
+        {
+            // Simulate an event arriving during the final save.
+            processor.RecordWord(rejectedWord);
+
+            return Task.CompletedTask;
+        };
+
+        await processor.OnApplicationExitAsync();
+
+        // Events arriving after shutdown starts must also be ignored.
+        processor.RecordWord(rejectedWord);
+        await processor.FlushAsync();
+
+        var batch = Assert.Single(repository.SavedBatches);
+        var entry = Assert.Single(batch);
+
+        Assert.Equal(acceptedWord, entry.Key);
+        Assert.Equal(1, entry.Value);
+
+        // Shutdown must not change the user's saved capture preference.
+        Assert.True(processor.CaptureEnabled);
+    }
 }

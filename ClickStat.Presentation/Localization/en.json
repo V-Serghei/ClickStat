@@ -1,4 +1,5 @@
 {
+  "Application.ExitError": "Could not finish saving data. The application remains open.\n\n{0}",
   "Database.StartupError": "The database could not be prepared. Input collection has not started.\n\n{0}",
   "Language.Name": "English",
   "Language.Short": "EN",

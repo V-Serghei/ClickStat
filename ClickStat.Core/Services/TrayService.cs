@@ -13,9 +13,15 @@ public class TrayService : ITrayService
     private Window? _mainWindow;
     private string? _notificationAchievementId;
     public event Action<string>? AchievementNotificationClicked;
+    public event Action? ExitRequested;
 
     public void Initialize(Window window)
     {
+        ArgumentNullException.ThrowIfNull(window);
+
+        if (_notifyIcon is not null)
+            return;
+
         _mainWindow = window;
         _mainWindow.Closing += MainWindow_Closing;
         _notifyIcon = new NotifyIcon
@@ -72,6 +78,7 @@ public class TrayService : ITrayService
 
     private void OnExitClick(object? sender, EventArgs e)
     {
-        Application.Current.Shutdown();
+        Application.Current.Dispatcher.BeginInvoke(
+            new Action(() => ExitRequested?.Invoke()));
     }
 }

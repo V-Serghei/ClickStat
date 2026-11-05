@@ -18,6 +18,7 @@ public partial class App : Application
 {
     private static IServiceProvider ServiceProvider { get; set; } = null!;
     private bool _applicationReady;
+    private bool _exitInProgress;
 
     public App()
     {
@@ -54,6 +55,8 @@ public partial class App : Application
             mainWindow = ServiceProvider.GetRequiredService<MainWindow>();
 
         var trayService = ServiceProvider.GetRequiredService<ITrayService>();
+
+        trayService.ExitRequested += OnExitRequested;
         trayService.Initialize(mainWindow);
         mainWindow.Show();
         _applicationReady = true;
@@ -151,17 +154,76 @@ public partial class App : Application
     private void Application_Exit(object sender, ExitEventArgs e)
     {
         PerformanceLog.Record("event", "application.exit");
-        // A migration failure must not instantiate processors or start their timers during shutdown.
-        if (!_applicationReady) return;
-        if (ServiceProvider.GetRequiredService<IMouseMonitorService>() is IDisposable mouseMonitor)
-            mouseMonitor.Dispose();
-        var key   = ServiceProvider.GetRequiredService<ISavingClick>();
-        if (key is SavingClickService ks) ks.OnApplicationExitAsync().Wait();
+    }
+    private async void OnExitRequested()
+    {
+        if (_exitInProgress)
+            return;
 
-        ServiceProvider.GetRequiredService<IMouseStatisticsService>().OnApplicationExitAsync().Wait();
-        ServiceProvider.GetRequiredService<WordProcessor>().OnApplicationExitAsync().Wait();
-        ServiceProvider.GetRequiredService<HourlyActivityProcessor>().OnApplicationExitAsync().Wait();
-        ServiceProvider.GetRequiredService<AppUsageProcessor>().OnApplicationExitAsync().Wait();
-        ServiceProvider.GetRequiredService<GamepadMonitorService>().Dispose();
+        _exitInProgress = true;
+
+        try
+        {
+            await StopServicesAsync();
+
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            PerformanceLog.Record(
+                "error",
+                "shutdown." + ex.GetType().Name);
+
+            _exitInProgress = false;
+
+            MessageBox.Show(
+                string.Format(
+                    LocalizationService.Instance["Application.ExitError"],
+                    ex.Message),
+                "ClickStat",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+    private async Task StopServicesAsync()
+    {
+        if (!_applicationReady)
+            return;
+
+        ServiceProvider
+            .GetRequiredService<IInputMonitorService>()
+            .StopMonitoring();
+
+        if (ServiceProvider.GetRequiredService<IMouseMonitorService>()
+            is IDisposable mouseMonitor)
+        {
+            mouseMonitor.Dispose();
+        }
+
+        ServiceProvider
+            .GetRequiredService<GamepadMonitorService>()
+            .Dispose();
+
+        var keyboard = ServiceProvider
+            .GetRequiredService<ISavingClick>();
+
+        if (keyboard is SavingClickService savingClickService)
+            await savingClickService.OnApplicationExitAsync();
+
+        await ServiceProvider
+            .GetRequiredService<IMouseStatisticsService>()
+            .OnApplicationExitAsync();
+
+        await ServiceProvider
+            .GetRequiredService<WordProcessor>()
+            .OnApplicationExitAsync();
+
+        await ServiceProvider
+            .GetRequiredService<HourlyActivityProcessor>()
+            .OnApplicationExitAsync();
+
+        await ServiceProvider
+            .GetRequiredService<AppUsageProcessor>()
+            .OnApplicationExitAsync();
     }
 }

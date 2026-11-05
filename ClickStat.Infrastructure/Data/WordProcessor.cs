@@ -26,6 +26,7 @@ public sealed class WordProcessor : IDisposable
     private readonly WordExclusionCatalog _exclusions;
     private readonly bool _autoFlushEnabled;
     private bool _autoFlushStarted;
+    private bool _stopping;
     private readonly IWordCaptureSettings _captureSettings;
     private readonly Timer  _timer;
     private readonly object _lock = new();
@@ -87,7 +88,7 @@ public sealed class WordProcessor : IDisposable
     {
         lock (_lock)
         {
-            if (!_autoFlushEnabled || _autoFlushStarted)
+            if (_stopping || !_autoFlushEnabled || _autoFlushStarted)
                 return;
 
             _autoFlushStarted = true;
@@ -114,9 +115,9 @@ public sealed class WordProcessor : IDisposable
         {
             lock (_lock)
             {
-                if (_captureEnabled == value)
+                if (_stopping || _captureEnabled == value)
                     return;
-
+                
                 _captureEnabled = value;
                 _captureVersion++;
                 _buffer.Clear();
@@ -144,7 +145,8 @@ public sealed class WordProcessor : IDisposable
         if (!_captureEnabled) return;
         lock (_lock)
         {
-            if (!_captureEnabled) return;
+            if (_stopping || !_captureEnabled)
+                return;
             if (key == Keys.Back)
             {
                 if (_buffer.Length > 0) _buffer.Remove(_buffer.Length - 1, 1);
@@ -276,7 +278,7 @@ public sealed class WordProcessor : IDisposable
     {
         lock (_lock)
         {
-            if (!_captureEnabled)
+            if (_stopping || !_captureEnabled)
                 return;
 
             if (!WordCandidateFilter.IsWordCandidate(word.Text))
@@ -373,7 +375,17 @@ public sealed class WordProcessor : IDisposable
 
     public async Task OnApplicationExitAsync()
     {
-        _timer.Stop();
+        lock (_lock)
+        {
+            _stopping = true;
+            _autoFlushStarted = false;
+
+            _timer.Stop();
+
+            // Discard the unfinished text, but keep completed word counts.
+            _buffer.Clear();
+        }
+
         await Flush();
     }
 
