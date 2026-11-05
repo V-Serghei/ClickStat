@@ -25,6 +25,7 @@ public sealed class WordProcessor : IDisposable
     private const int VisibleMinimumCount  = 6;
     private readonly WordExclusionCatalog _exclusions;
     private readonly bool _autoFlushEnabled;
+    private bool _autoFlushStarted;
     private readonly IWordCaptureSettings _captureSettings;
     private readonly Timer  _timer;
     private readonly object _lock = new();
@@ -75,8 +76,25 @@ public sealed class WordProcessor : IDisposable
 
         _timer.Elapsed += async (_, _) => await Flush();
 
-        if (_captureEnabled && _autoFlushEnabled)
-            _timer.Start();
+        _timer = new Timer(FlushIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
+        _timer.Elapsed += async (_, _) => await Flush();
+    }
+    public void StartAutoFlush()
+    {
+        lock (_lock)
+        {
+            if (!_autoFlushEnabled || _autoFlushStarted)
+                return;
+
+            _autoFlushStarted = true;
+
+            if (_captureEnabled)
+                _timer.Start();
+        }
     }
     
     public string? ReloadExclusions()
@@ -107,7 +125,7 @@ public sealed class WordProcessor : IDisposable
                     _wordCounter.Clear();
                     _timer.Stop();
                 }
-                else if (_autoFlushEnabled)
+                else if (_autoFlushEnabled && _autoFlushStarted)
                     _timer.Start();
             }
 

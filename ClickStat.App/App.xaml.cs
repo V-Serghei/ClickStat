@@ -57,6 +57,9 @@ public partial class App : Application
         trayService.Initialize(mainWindow);
         mainWindow.Show();
         _applicationReady = true;
+        ServiceProvider
+            .GetRequiredService<WordProcessor>()
+            .StartAutoFlush();
         PerformanceLog.Record("event", "startup.window_shown");
         _ = Dispatcher.BeginInvoke(() =>
         {
