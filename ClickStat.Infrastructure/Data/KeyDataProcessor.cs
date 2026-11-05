@@ -9,7 +9,7 @@ using Timer = System.Timers.Timer;
 
 namespace ClickStat.Infrastructure.Data;
 
-public class KeyDataProcessor
+public class KeyDataProcessor : IDisposable
 {
     // 5 s matches MouseDataProcessor; 1 s was overkill and caused
     // a DB transaction every second even with no keypresses.
@@ -70,7 +70,7 @@ public class KeyDataProcessor
         return Task.CompletedTask;
     }
 
-    private async Task SaveToDatabaseBuffered()
+    private async Task SaveToDatabaseBuffered(bool throwOnFailure = false)
     {
         using var timing = PerformanceLog.Measure("keyboard.flush");
         // Gate ensures only one flush runs at a time.
@@ -79,7 +79,7 @@ public class KeyDataProcessor
         await _flushGate.WaitAsync();
         try
         {
-            await SaveToDatabaseBufferedCore();
+            await SaveToDatabaseBufferedCore(throwOnFailure);
         }
         finally
         {
@@ -87,7 +87,7 @@ public class KeyDataProcessor
         }
     }
 
-    private async Task SaveToDatabaseBufferedCore()
+    private async Task SaveToDatabaseBufferedCore(bool throwOnFailure)
     {
         // Snapshot under lock — prevents race between timer flush and keypress
         Dictionary<Keys, KeyStatistics> snapshot;
@@ -98,10 +98,10 @@ public class KeyDataProcessor
             _keyStatistics.Clear();
         }
 
-        await using var context = new DataContext(_dbPath);
-        var transaction = await context.Database.BeginTransactionAsync();
         try
         {
+            await using var context = new DataContext(_dbPath);
+            await using var transaction = await context.Database.BeginTransactionAsync();
             var totalCount = 0;
             foreach (var (_, stat) in snapshot)
             {
@@ -135,7 +135,6 @@ public class KeyDataProcessor
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync();
             Console.WriteLine($"Save failed: {ex.Message}");
 
             // Put data back so it isn't lost
@@ -149,6 +148,9 @@ public class KeyDataProcessor
                         _keyStatistics[key] = stat;
                 }
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
@@ -158,6 +160,12 @@ public class KeyDataProcessor
     public async Task OnApplicationExitAsync()
     {
         _saveTimer.Stop();
-        await SaveToDatabaseBuffered();
+        await SaveToDatabaseBuffered(throwOnFailure: true);
+    }
+
+    public void Dispose()
+    {
+        _saveTimer.Stop();
+        _saveTimer.Dispose();
     }
 }

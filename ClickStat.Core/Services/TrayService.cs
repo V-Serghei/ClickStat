@@ -6,7 +6,7 @@ using Application = System.Windows.Application;
 
 namespace ClickStat.Core.Services;
 
-public class TrayService : ITrayService
+public class TrayService : ITrayService, IDisposable
 {
     
     private NotifyIcon? _notifyIcon;
@@ -80,5 +80,20 @@ public class TrayService : ITrayService
     {
         Application.Current.Dispatcher.BeginInvoke(
             new Action(() => ExitRequested?.Invoke()));
+    }
+
+    public void Dispose()
+    {
+        if (_mainWindow is not null)
+            _mainWindow.Closing -= MainWindow_Closing;
+        _mainWindow = null;
+
+        if (_notifyIcon is null) return;
+        var icon = _notifyIcon.Icon;
+        _notifyIcon.Visible = false;
+        _notifyIcon.ContextMenuStrip?.Dispose();
+        _notifyIcon.Dispose();
+        icon?.Dispose();
+        _notifyIcon = null;
     }
 }

@@ -10,4 +10,5 @@ public interface IMouseMonitorService
     event Action<long, int, int> OnMoved;
     void StartMonitoring();
     void StopMonitoring();
+    Task StopMonitoringAsync();
 }

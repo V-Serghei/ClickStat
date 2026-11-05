@@ -144,14 +144,14 @@ public sealed class AppUsageProcessor : IDisposable
             .ToList();
     }
 
-    private async Task Flush()
+    private async Task Flush(bool throwOnFailure = false)
     {
         await _flushGate.WaitAsync();
-        try { await FlushCore(); }
+        try { await FlushCore(throwOnFailure); }
         finally { _flushGate.Release(); }
     }
 
-    private async Task FlushCore()
+    private async Task FlushCore(bool throwOnFailure)
     {
         using var timing = ClickStat.Infrastructure.Diagnostics.PerformanceLog.Measure("apps.flush");
         Dictionary<string, (string name, int keys, int clicks)> snap;
@@ -201,13 +201,16 @@ public sealed class AppUsageProcessor : IDisposable
                     var current = _buffer.GetValueOrDefault(exe);
                     _buffer[exe] = (current.name ?? name, current.keys + keys, current.clicks + clicks);
                 }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
     public async Task OnApplicationExitAsync()
     {
         _flushTimer.Stop();
-        await Flush();
+        await Flush(throwOnFailure: true);
     }
 
     public void Dispose()

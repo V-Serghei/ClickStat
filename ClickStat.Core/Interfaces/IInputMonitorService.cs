@@ -12,5 +12,6 @@ public interface IInputMonitorService
     void InitializeRawInput(IntPtr hwnd);
     void StartMonitoring();
     void StopMonitoring();
+    Task StopMonitoringAsync();
     void ResetStatistics();
 }

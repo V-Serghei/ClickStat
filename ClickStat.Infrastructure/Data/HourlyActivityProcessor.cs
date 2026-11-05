@@ -73,14 +73,14 @@ public sealed class HourlyActivityProcessor : IDisposable
         }
     }
 
-    private async Task Flush()
+    private async Task Flush(bool throwOnFailure = false)
     {
         await _flushGate.WaitAsync();
-        try { await FlushCore(); }
+        try { await FlushCore(throwOnFailure); }
         finally { _flushGate.Release(); }
     }
 
-    private async Task FlushCore()
+    private async Task FlushCore(bool throwOnFailure)
     {
         Dictionary<int, int> snap;
         lock (_lock)
@@ -109,9 +109,12 @@ public sealed class HourlyActivityProcessor : IDisposable
             lock (_lock)
                 foreach (var (id, delta) in snap)
                     _buffer[id] = _buffer.GetValueOrDefault(id) + delta;
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
-    public async Task OnApplicationExitAsync() { _timer.Stop(); await Flush(); }
+    public async Task OnApplicationExitAsync() { _timer.Stop(); await Flush(throwOnFailure: true); }
     public void Dispose() { _timer.Stop(); _timer.Dispose(); }
 }

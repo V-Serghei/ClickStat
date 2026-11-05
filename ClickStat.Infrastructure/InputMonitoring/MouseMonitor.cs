@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Threading.Channels;
 using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
@@ -24,8 +24,11 @@ public class MouseMonitor : IDisposable
     private long _pendingDistanceUnits;
     private long _latestPosition;
     private int _draining;
-    private int _actionWorkerScheduled;
-    private readonly ConcurrentQueue<(MouseButtons button, int notches, long queuedAt)> _actions = new();
+    private readonly Channel<(MouseButtons button, int notches, long queuedAt)> _actions =
+        Channel.CreateUnbounded<(MouseButtons, int, long)>(
+            new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+    private readonly Task _actionWorkerTask;
+    private volatile bool _stopping;
     private readonly ThreadingTimer _movementTimer;
     private readonly HookMessageLoop _hookLoop;
 
@@ -37,6 +40,7 @@ public class MouseMonitor : IDisposable
     {
         _movementTimer = new ThreadingTimer(_ => DrainMovement());
         _hookLoop = new HookMessageLoop(InstallHook, RemoveHook);
+        _actionWorkerTask = ProcessActionsAsync();
     }
 
     private static readonly (MouseButtons btn, int code)[] ButtonMap =
@@ -48,7 +52,10 @@ public class MouseMonitor : IDisposable
         (MouseButtons.XButton2, (int)MouseButtons.XButton2),
     };
 
-    public void Subscribe() => _hookLoop.Start();
+    public void Subscribe()
+    {
+        if (!_stopping) _hookLoop.Start();
+    }
 
     public void Unsubscribe() => _hookLoop.Stop();
 
@@ -85,52 +92,45 @@ public class MouseMonitor : IDisposable
         if (notches != 0) QueueAction(MouseButtons.None, notches);
     }
 
-    private void QueueAction(MouseButtons button, int notches)
-    {
-        _actions.Enqueue((button, notches, Stopwatch.GetTimestamp()));
-        ScheduleActionWorker();
-    }
+    internal bool QueueAction(MouseButtons button, int notches) =>
+        _actions.Writer.TryWrite((button, notches, Stopwatch.GetTimestamp()));
 
-    private void ScheduleActionWorker()
+    private async Task ProcessActionsAsync()
     {
-        if (Interlocked.CompareExchange(ref _actionWorkerScheduled, 1, 0) == 0)
-            ThreadPool.QueueUserWorkItem(_ => DrainActions());
-    }
-
-    private void DrainActions()
-    {
-        try
+        await foreach (var action in _actions.Reader.ReadAllAsync().ConfigureAwait(false))
         {
-            while (_actions.TryDequeue(out var action))
+            var startedAt = Stopwatch.GetTimestamp();
+            var queueDelay = Stopwatch.GetElapsedTime(action.queuedAt, startedAt);
+            if (queueDelay.TotalMilliseconds >= 100)
+                ClickStat.Infrastructure.Diagnostics.PerformanceLog.Record(
+                    "slow", "mouse.action_queue", (long)queueDelay.TotalMilliseconds);
+            try
             {
-                var startedAt = Stopwatch.GetTimestamp();
-                var queueDelay = Stopwatch.GetElapsedTime(action.queuedAt, startedAt);
-                if (queueDelay.TotalMilliseconds >= 100)
+                if (action.button == MouseButtons.None) Scrolled?.Invoke(action.notches);
+                else ButtonPressed?.Invoke(action.button, (int)action.button);
+            }
+            catch (Exception ex)
+            {
+                ClickStat.Infrastructure.Diagnostics.PerformanceLog.Record("error", "mouse.action." + ex.GetType().Name);
+            }
+            finally
+            {
+                var duration = Stopwatch.GetElapsedTime(startedAt);
+                if (duration.TotalMilliseconds >= 100)
                     ClickStat.Infrastructure.Diagnostics.PerformanceLog.Record(
-                        "slow", "mouse.action_queue", (long)queueDelay.TotalMilliseconds);
-                try
-                {
-                    if (action.button == MouseButtons.None) Scrolled?.Invoke(action.notches);
-                    else ButtonPressed?.Invoke(action.button, (int)action.button);
-                }
-                catch (Exception ex)
-                {
-                    ClickStat.Infrastructure.Diagnostics.PerformanceLog.Record("error", "mouse.action." + ex.GetType().Name);
-                }
-                finally
-                {
-                    var duration = Stopwatch.GetElapsedTime(startedAt);
-                    if (duration.TotalMilliseconds >= 100)
-                        ClickStat.Infrastructure.Diagnostics.PerformanceLog.Record(
-                            "slow", "mouse.action_handler", (long)duration.TotalMilliseconds);
-                }
+                        "slow", "mouse.action_handler", (long)duration.TotalMilliseconds);
             }
         }
-        finally
-        {
-            Volatile.Write(ref _actionWorkerScheduled, 0);
-            if (!_actions.IsEmpty) ScheduleActionWorker();
-        }
+    }
+
+    public async Task StopAsync()
+    {
+        _stopping = true;
+        _hookLoop.Stop();
+        await _movementTimer.DisposeAsync();
+        _actions.Writer.TryComplete();
+        await _actionWorkerTask;
+        DrainMovement();
     }
 
     private void OnMouseMove(object? sender, MouseEventArgs e)
@@ -173,7 +173,9 @@ public class MouseMonitor : IDisposable
 
     public void Dispose()
     {
+        _stopping = true;
         _hookLoop.Dispose();
         _movementTimer.Dispose();
+        _actions.Writer.TryComplete();
     }
 }

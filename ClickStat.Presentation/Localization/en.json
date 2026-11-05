@@ -1,5 +1,5 @@
 {
-  "Application.ExitError": "Could not finish saving data. The application remains open.\n\n{0}",
+  "Application.ExitError": "Could not complete shutdown. The application remains open and unsaved data remains in memory. Input collection may be paused. Resolve the problem and choose Exit again.\n\n{0}",
   "Database.StartupError": "The database could not be prepared. Input collection has not started.\n\n{0}",
   "Language.Name": "English",
   "Language.Short": "EN",

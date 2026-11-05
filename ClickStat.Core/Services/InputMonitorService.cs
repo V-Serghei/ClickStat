@@ -28,6 +28,8 @@ public class InputMonitorService : IInputMonitorService
     private readonly bool _compatibilityPollingEnabled =
         string.Equals(Environment.GetEnvironmentVariable("CLICKSTAT_KEYBOARD_POLLING"), "1", StringComparison.Ordinal);
 
+    private readonly Task _eventProcessingTask;
+    private volatile bool _shutdownRequested;
     private bool _hookActive;
     private bool _pollingActive;
 
@@ -51,18 +53,20 @@ public class InputMonitorService : IInputMonitorService
         _pollMonitor.KeyDown += key => HandleKeyDown(key, "poll");
         _pollMonitor.KeyUp   += key => HandleKeyUp(key, "poll");
 
-        _ = ProcessEventQueueAsync();
+        _eventProcessingTask = ProcessEventQueueAsync();
         InputLog.Info("InputMonitorService created: hook + raw + poll");
     }
 
     public void InitializeRawInput(IntPtr hwnd)
     {
+        if (_shutdownRequested) return;
         bool ok = _rawMonitor.Initialize(hwnd);
         InputLog.Info($"RawKeyboardMonitor.Initialize -> {ok}");
     }
 
     public void StartMonitoring()
     {
+        if (_shutdownRequested) return;
         if (!_hookActive)
         {
             _hookMonitor.Subscribe();
@@ -93,6 +97,14 @@ public class InputMonitorService : IInputMonitorService
             _pollingActive = false;
             InputLog.Info("GetAsyncKeyState polling stopped");
         }
+    }
+
+    public async Task StopMonitoringAsync()
+    {
+        _shutdownRequested = true;
+        StopMonitoring();
+        _eventQueue.Writer.TryComplete();
+        await _eventProcessingTask;
     }
 
     public void ResetStatistics() { }

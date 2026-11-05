@@ -18,6 +18,7 @@ public sealed class GamepadMonitorService : IDisposable
     private const double TriggerPressedThreshold = 0.35;
 
     private readonly object _gate = new();
+    private readonly object _flushGate = new();
     private readonly Dictionary<string, GamepadRuntimeState> _devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string DeviceId, string ButtonName), GamepadButtonDelta> _buttonBuffer = new();
     private readonly Dictionary<string, GamepadMoveDelta> _moveBuffer = new(StringComparer.OrdinalIgnoreCase);
@@ -28,6 +29,7 @@ public sealed class GamepadMonitorService : IDisposable
     private DateTime _lastScanUtc = DateTime.MinValue;
     private DateTime _lastSnapshotPublishUtc = DateTime.MinValue;
     private bool _isInitialized;
+    private bool _stopping;
 
     public event EventHandler<IReadOnlyList<GamepadSnapshot>>? SnapshotsChanged;
 
@@ -44,7 +46,7 @@ public sealed class GamepadMonitorService : IDisposable
     {
         lock (_gate)
         {
-            if (IsRunning)
+            if (IsRunning || _stopping)
                 return;
 
             EnsureInitializedLocked();
@@ -79,6 +81,7 @@ public sealed class GamepadMonitorService : IDisposable
         IReadOnlyList<GamepadSnapshot> snapshots;
         lock (_gate)
         {
+            if (_stopping) return;
             EnsureInitializedLocked();
             ScanNowCore();
             PollKnownDevicesCore();
@@ -95,6 +98,30 @@ public sealed class GamepadMonitorService : IDisposable
             EnsureInitializedLocked();
             return BuildSnapshotsLocked();
         }
+    }
+
+    public async Task StopMonitoringAsync()
+    {
+        Timer? pollTimer;
+        Timer? saveTimer;
+        lock (_gate)
+        {
+            _stopping = true;
+            IsRunning = false;
+            pollTimer = _timer;
+            saveTimer = _saveTimer;
+            _timer = null;
+            _saveTimer = null;
+        }
+
+        if (pollTimer is not null) await pollTimer.DisposeAsync();
+        if (saveTimer is not null) await saveTimer.DisposeAsync();
+    }
+
+    public async Task OnApplicationExitAsync()
+    {
+        await StopMonitoringAsync();
+        await Task.Run(() => FlushSafely(throwOnFailure: true));
     }
 
     public void Dispose() => Stop();
@@ -438,21 +465,25 @@ public sealed class GamepadMonitorService : IDisposable
             .ToArray();
     }
 
-    private void BufferButtonDelta(GamepadRuntimeState device, string buttonName)
-    {
-        var key = (device.DeviceId, buttonName);
-        if (_buttonBuffer.TryGetValue(key, out var existing))
-        {
-            _buttonBuffer[key] = existing with
-            {
-                DisplayName = device.DisplayName,
-                DeviceType = device.DeviceType,
-                Count = existing.Count + 1
-            };
-            return;
-        }
+    private void BufferButtonDelta(GamepadRuntimeState device, string buttonName) =>
+        BufferButtonDelta(device.DeviceId, device.DisplayName, device.DeviceType, buttonName);
 
-        _buttonBuffer[key] = new GamepadButtonDelta(device.DisplayName, device.DeviceType, 1);
+    internal void BufferButtonDelta(string deviceId, string displayName,
+        GamepadDeviceType deviceType, string buttonName)
+    {
+        lock (_gate)
+        {
+            var key = (deviceId, buttonName);
+            if (_buttonBuffer.TryGetValue(key, out var existing))
+                _buttonBuffer[key] = existing with
+                {
+                    DisplayName = displayName,
+                    DeviceType = deviceType,
+                    Count = existing.Count + 1
+                };
+            else
+                _buttonBuffer[key] = new GamepadButtonDelta(displayName, deviceType, 1);
+        }
     }
 
     private void BufferMoveDelta(GamepadRuntimeState device)
@@ -600,7 +631,13 @@ public sealed class GamepadMonitorService : IDisposable
         }
     }
 
-    private void FlushSafely()
+    private void FlushSafely(bool throwOnFailure = false)
+    {
+        lock (_flushGate)
+            FlushCore(throwOnFailure);
+    }
+
+    private void FlushCore(bool throwOnFailure)
     {
         Dictionary<(string DeviceId, string ButtonName), GamepadButtonDelta> buttonSnapshot;
         Dictionary<string, GamepadMoveDelta> moveSnapshot;
@@ -681,6 +718,9 @@ public sealed class GamepadMonitorService : IDisposable
                         _moveBuffer[deviceId] = delta;
                 }
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 

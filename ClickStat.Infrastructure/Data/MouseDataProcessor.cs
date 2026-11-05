@@ -47,6 +47,7 @@ public class MouseDataProcessor : IDisposable
     private readonly Timer _saveTimer;
     private readonly Timer _cursorSampleTimer;
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    private bool _stopping;
 
     public MouseDataProcessor(AppPaths paths)
     {
@@ -194,6 +195,7 @@ public class MouseDataProcessor : IDisposable
         lock (_lock)
         {
             var key = (layout, x * gridHeight + y);
+            if (_stopping) return;
             _cursorHeatmapBuffer[key] = _cursorHeatmapBuffer.GetValueOrDefault(key) + 1;
         }
     }
@@ -304,15 +306,15 @@ public class MouseDataProcessor : IDisposable
     // Persistence
     // ──────────────────────────────────────────────
 
-    private async Task FlushToDatabase()
+    private async Task FlushToDatabase(bool throwOnFailure = false)
     {
         using var timing = ClickStat.Infrastructure.Diagnostics.PerformanceLog.Measure("mouse.flush");
         await _flushGate.WaitAsync();
-        try { await FlushToDatabaseCore(); }
+        try { await FlushToDatabaseCore(throwOnFailure); }
         finally { _flushGate.Release(); }
     }
 
-    private async Task FlushToDatabaseCore()
+    private async Task FlushToDatabaseCore(bool throwOnFailure)
     {
         Dictionary<int, (string name, long count)> buttonSnapshot;
         Dictionary<int, int> heatSnap;
@@ -429,6 +431,9 @@ public class MouseDataProcessor : IDisposable
                 _scrollDownBuffer += scrollDown;
                 _distanceBuffer += distance;
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
@@ -437,9 +442,10 @@ public class MouseDataProcessor : IDisposable
 
     public async Task OnApplicationExitAsync()
     {
+        lock (_lock) _stopping = true;
         _saveTimer.Stop();
         _cursorSampleTimer.Stop();
-        await FlushToDatabase();
+        await FlushToDatabase(throwOnFailure: true);
     }
 
     public void Dispose()

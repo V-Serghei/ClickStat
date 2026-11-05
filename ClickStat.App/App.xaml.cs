@@ -7,6 +7,7 @@ using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data;
 using ClickStat.Infrastructure.Diagnostics;
 using ClickStat.Infrastructure.InputMonitoring;
+using ClickStat.Infrastructure.Lifecycle;
 using ClickStat.Presentation;
 using ClickStat.Presentation.Services;
 using ClickStat.Presentation.ViewModels;
@@ -66,6 +67,7 @@ public partial class App : Application
         PerformanceLog.Record("event", "startup.window_shown");
         _ = Dispatcher.BeginInvoke(() =>
         {
+            if (_exitInProgress) return;
             using var timing = PerformanceLog.Measure("startup.input_monitors");
             var hwnd = new System.Windows.Interop.WindowInteropHelper(mainWindow).Handle;
             ServiceProvider.GetRequiredService<IInputMonitorService>().InitializeRawInput(hwnd);
@@ -106,6 +108,20 @@ public partial class App : Application
 
     private static void ConfigureServices(IServiceCollection s)
     {
+        s.AddSingleton(sp => new ShutdownCoordinator(
+            [
+                new("keyboard-input", () => sp.GetRequiredService<IInputMonitorService>().StopMonitoringAsync()),
+                new("mouse-input", () => sp.GetRequiredService<IMouseMonitorService>().StopMonitoringAsync()),
+                new("gamepad-input", () => sp.GetRequiredService<GamepadMonitorService>().StopMonitoringAsync())
+            ],
+            [
+                new("keyboard", () => sp.GetRequiredService<KeyDataProcessor>().OnApplicationExitAsync()),
+                new("mouse", () => sp.GetRequiredService<IMouseStatisticsService>().OnApplicationExitAsync()),
+                new("words", () => sp.GetRequiredService<WordProcessor>().OnApplicationExitAsync()),
+                new("hourly-activity", () => sp.GetRequiredService<HourlyActivityProcessor>().OnApplicationExitAsync()),
+                new("applications", () => sp.GetRequiredService<AppUsageProcessor>().OnApplicationExitAsync()),
+                new("gamepads", () => sp.GetRequiredService<GamepadMonitorService>().OnApplicationExitAsync())
+            ]));
         s.AddSingleton(AppPaths.CreateDefault());
         s.AddSingleton<KeyDataProcessor>();
         s.AddSingleton<KeyGetDataClick>();
@@ -154,6 +170,14 @@ public partial class App : Application
     private void Application_Exit(object sender, ExitEventArgs e)
     {
         PerformanceLog.Record("event", "application.exit");
+        try
+        {
+            (ServiceProvider as IDisposable)?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            PerformanceLog.Record("error", "shutdown.dispose." + ex.GetType().Name);
+        }
     }
     private async void OnExitRequested()
     {
@@ -174,8 +198,6 @@ public partial class App : Application
                 "error",
                 "shutdown." + ex.GetType().Name);
 
-            _exitInProgress = false;
-
             MessageBox.Show(
                 string.Format(
                     LocalizationService.Instance["Application.ExitError"],
@@ -183,47 +205,14 @@ public partial class App : Application
                 "ClickStat",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
+
+            _exitInProgress = false;
         }
     }
     private async Task StopServicesAsync()
     {
         if (!_applicationReady)
             return;
-
-        ServiceProvider
-            .GetRequiredService<IInputMonitorService>()
-            .StopMonitoring();
-
-        if (ServiceProvider.GetRequiredService<IMouseMonitorService>()
-            is IDisposable mouseMonitor)
-        {
-            mouseMonitor.Dispose();
-        }
-
-        ServiceProvider
-            .GetRequiredService<GamepadMonitorService>()
-            .Dispose();
-
-        var keyboard = ServiceProvider
-            .GetRequiredService<ISavingClick>();
-
-        if (keyboard is SavingClickService savingClickService)
-            await savingClickService.OnApplicationExitAsync();
-
-        await ServiceProvider
-            .GetRequiredService<IMouseStatisticsService>()
-            .OnApplicationExitAsync();
-
-        await ServiceProvider
-            .GetRequiredService<WordProcessor>()
-            .OnApplicationExitAsync();
-
-        await ServiceProvider
-            .GetRequiredService<HourlyActivityProcessor>()
-            .OnApplicationExitAsync();
-
-        await ServiceProvider
-            .GetRequiredService<AppUsageProcessor>()
-            .OnApplicationExitAsync();
+        await ServiceProvider.GetRequiredService<ShutdownCoordinator>().CompleteAsync();
     }
 }

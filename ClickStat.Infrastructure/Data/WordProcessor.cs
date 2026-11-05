@@ -304,13 +304,13 @@ public sealed class WordProcessor : IDisposable
 
     public Task FlushAsync() => Flush();
 
-    private async Task Flush()
+    private async Task Flush(bool throwOnFailure = false)
     {
         using var timing = PerformanceLog.Measure("words.flush");
         await _flushGate.WaitAsync();
         try
         {
-            await FlushCore();
+            await FlushCore(throwOnFailure);
         }
         finally
         {
@@ -318,7 +318,7 @@ public sealed class WordProcessor : IDisposable
         }
     }
 
-    private async Task FlushCore()
+    private async Task FlushCore(bool throwOnFailure)
     {
         Dictionary<CapturedWord, int> batch;
         long captureVersion;
@@ -347,6 +347,9 @@ public sealed class WordProcessor : IDisposable
                 if (_captureEnabled && _captureVersion == captureVersion)
                     _wordCounter.Restore(batch);
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
@@ -394,7 +397,7 @@ public sealed class WordProcessor : IDisposable
             _buffer.Clear();
         }
 
-        await Flush();
+        await Flush(throwOnFailure: true);
     }
 
     public void Dispose()
