@@ -29,7 +29,7 @@ public sealed class WordProcessor : IDisposable
     private readonly Timer  _timer;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
-
+    private long _captureVersion;
     // In-memory buffers
     private readonly StringBuilder              _buffer   = new();
     private string _currentWordLanguageCode = "UND";
@@ -96,8 +96,11 @@ public sealed class WordProcessor : IDisposable
         {
             lock (_lock)
             {
-                if (_captureEnabled == value) return;
+                if (_captureEnabled == value)
+                    return;
+
                 _captureEnabled = value;
+                _captureVersion++;
                 _buffer.Clear();
                 if (!value)
                 {
@@ -290,11 +293,13 @@ public sealed class WordProcessor : IDisposable
     private async Task FlushCore()
     {
         Dictionary<CapturedWord, int> batch;
+        long captureVersion;
         lock (_lock)
         {
             if (!_captureEnabled)
                 return;
             batch = _wordCounter.Take();
+            captureVersion = _captureVersion;
         }
         if (batch.Count == 0)
             return;
@@ -310,8 +315,8 @@ public sealed class WordProcessor : IDisposable
 
             lock (_lock)
             {
-                // Disabling capture discards pending counts.
-                if (_captureEnabled)
+                // Restore only into the capture period that produced this batch.
+                if (_captureEnabled && _captureVersion == captureVersion)
                     _wordCounter.Restore(batch);
             }
         }

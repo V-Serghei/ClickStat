@@ -523,4 +523,39 @@ public class WordProcessorPersistenceTests
         Assert.Equal(17, last.Count);
         Assert.Equal(lastTyped, last.LastTyped);
     }
+    [Fact]
+    public async Task FlushAsync_CaptureRestartedDuringFailure_DiscardsOldBatch()
+    {
+        using var test = new TestDatabase();
+        var repository = new RecordingWordStatisticsRepository();
+        using var processor = test.CreateProcessor(repository);
+
+        processor.RecordWord(CapturedWord.Create("hello", "EN"));
+
+        repository.SaveBehavior = () =>
+        {
+            // Simulate restarting capture while the old batch is being saved.
+            processor.CaptureEnabled = false;
+            processor.CaptureEnabled = true;
+
+            return Task.FromException(
+                new IOException("Simulated save failure."));
+        };
+
+        await processor.FlushAsync();
+
+        // Further saves succeed.
+        repository.SaveBehavior = null;
+
+        processor.RecordWord(CapturedWord.Create("world", "EN"));
+        await processor.FlushAsync();
+
+        Assert.Equal(2, repository.SavedBatches.Count);
+
+        var latestBatch = repository.SavedBatches[1];
+        var entry = Assert.Single(latestBatch);
+
+        Assert.Equal(CapturedWord.Create("world", "EN"), entry.Key);
+        Assert.Equal(1, entry.Value);
+    }
 }

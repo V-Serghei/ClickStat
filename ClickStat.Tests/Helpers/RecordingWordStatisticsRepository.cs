@@ -10,16 +10,18 @@ internal sealed class RecordingWordStatisticsRepository
     public List<WordStatistics> WordsToRead { get; } = [];
     public int DeleteHistoryCallCount { get; private set; }
     public int DeleteInvalidWordsCallCount { get; private set; }
+    public Func<Task>? SaveBehavior { get; set; }
 
     
-    public Task SaveBatchAsync(
+    public async Task SaveBatchAsync(
         IReadOnlyDictionary<CapturedWord, int> words)
     {
-        // Keep a snapshot so later changes cannot alter the recorded batch.
+        // Record the attempted batch before running the simulated save.
         SavedBatches.Add(
             words.ToDictionary(pair => pair.Key, pair => pair.Value));
 
-        return Task.CompletedTask;
+        if (SaveBehavior is not null)
+            await SaveBehavior();
     }
 
     public async IAsyncEnumerable<WordStatistics> ReadWordAsync(int minimumCount)
