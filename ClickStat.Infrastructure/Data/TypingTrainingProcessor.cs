@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.Globalization;
 using System.IO;
 using Microsoft.Data.Sqlite;
@@ -29,12 +30,10 @@ public sealed class TypingTrainingProcessor
     private const int RecentLimit = 60;
     private readonly string _connectionString;
 
-    public TypingTrainingProcessor()
+    public TypingTrainingProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folder = Path.Combine(docs, "KeyClick");
-        Directory.CreateDirectory(folder);
-        var dbPath = Path.Combine(folder, "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+        var dbPath = paths.DatabasePath;
         _connectionString = BuildConnectionString(dbPath);
     }
 

@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.Globalization;
 using System.IO;
 using ClickStat.Core.Interfaces;
@@ -19,11 +20,11 @@ public sealed class AchievementService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly System.Windows.Threading.DispatcherTimer _timer;
 
-    public AchievementService(ITrayService tray)
+    public AchievementService(ITrayService tray, AppPaths paths)
     {
         _tray = tray;
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "KeyClick", "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+        var path = paths.DatabasePath;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate,

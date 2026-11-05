@@ -25,4 +25,10 @@
       <ProjectReference Include="..\ClickStat.Presentation\ClickStat.Presentation.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+        <None Include="..\ClickStat.App\word-exclusions\*.json"
+              Link="word-exclusions\%(Filename)%(Extension)"
+              CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
 </Project>

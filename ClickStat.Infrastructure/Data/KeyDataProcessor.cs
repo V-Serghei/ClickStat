@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Forms;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using ClickStat.Infrastructure.Diagnostics;
@@ -25,16 +26,20 @@ public class KeyDataProcessor
     // and manual FlushAsync() called before a DB read.
     private readonly SemaphoreSlim _flushGate = new(1, 1);
 
-    public KeyDataProcessor()
+    public KeyDataProcessor(AppPaths paths)
     {
-        var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folderPath    = Path.Combine(documentsPath, "KeyClick");
-        Directory.CreateDirectory(folderPath);
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _dbPath = Path.Combine(folderPath, "key_statistics.db");
+        _dbPath = paths.DatabasePath;
 
-        _saveTimer = new Timer(SaveIntervalSeconds * 1000) { AutoReset = true };
-        _saveTimer.Elapsed += async (_, _) => await SaveToDatabaseBuffered();
+        _saveTimer = new Timer(SaveIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
+        _saveTimer.Elapsed += async (_, _) =>
+            await SaveToDatabaseBuffered();
+
         _saveTimer.Start();
     }
 

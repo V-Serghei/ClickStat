@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.IO;
 using Microsoft.Data.Sqlite;
 
@@ -11,12 +12,10 @@ public sealed class InputTemplateProcessor
     private readonly string _dbPath;
     private readonly string _connectionString;
 
-    public InputTemplateProcessor()
+    public InputTemplateProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folder = Path.Combine(docs, "KeyClick");
-        Directory.CreateDirectory(folder);
-        _dbPath = Path.Combine(folder, "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+        _dbPath = paths.DatabasePath;
         _connectionString = BuildConnectionString(_dbPath);
 
     }

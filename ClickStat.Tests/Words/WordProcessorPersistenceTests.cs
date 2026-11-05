@@ -269,8 +269,7 @@ public class WordProcessorPersistenceTests
             Word = wordText,
             LanguageCode = languageCode,
             Count = count,
-            LastTyped = DateTime.Now,
-            IsKnown = false
+            LastTyped = DateTime.Now
         });
         
         repository.WordsToRead.Add(new WordStatistics
@@ -278,8 +277,7 @@ public class WordProcessorPersistenceTests
             Word = "hello",
             LanguageCode = "EN",
             Count = 4,
-            LastTyped = DateTime.Now,
-            IsKnown = false
+            LastTyped = DateTime.Now
         });
 
         using var processor = test.CreateProcessor(repository);

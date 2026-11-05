@@ -5,14 +5,13 @@ namespace ClickStat.Tests.Words;
 public class WordExclusionsTests
 {
     [Fact]
-    public void FromJson_LoadsWordsAndPhrasesIgnoringCase()
+    public void FromJson_LoadsWordsIgnoringCase()
     {
         const string json = """
                             {
                               "version": 1,
                               "language": "RU",
-                              "words": ["по", "куда"],
-                              "phrases": ["ну да"]
+                              "words": ["по", "куда"]
                             }
                             """;
 
@@ -30,8 +29,7 @@ public class WordExclusionsTests
                             {
                               "version": 1,
                               "language": "EN",
-                              "words": [],
-                              "phrases": []
+                              "words": []
                             }
                             """;
 

@@ -13,7 +13,13 @@ public class WordCandidateFilterTests
     [InlineData(null, false)]
     [InlineData("   ", false)]
     [InlineData("hello123", false)]
-    [InlineData("hellooo", false)]
+    [InlineData("hellooo", true)]
+    [InlineData("кассса", true)]
+    [InlineData("каааасса", true)]
+    [InlineData("кааааасса", false)]
+    [InlineData("hellooooo", false)]
+    [InlineData("ааааа", false)]
+    [InlineData("aAaAa", false)]
     public void IsWordCandidate_ReturnsExpectedResult(
         string? input, bool expected)
     {

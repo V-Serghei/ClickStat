@@ -20,9 +20,9 @@ public sealed class SqliteWordStatisticsRepository(string dbPath)
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                                                            INSERT INTO WordStatistics
-                                                               (Word, LanguageCode, Count, LastTyped, IsKnown)
+                                                               (Word, LanguageCode, Count, LastTyped)
                                                            VALUES
-                                                               ({word.Text}, {word.LanguageCode}, {count}, {DateTime.Now}, {false})
+                                                               ({word.Text}, {word.LanguageCode}, {count}, {DateTime.Now})
                                                            ON CONFLICT(Word, LanguageCode) DO UPDATE SET
                                                                Count = Count + excluded.Count,
                                                                LastTyped = excluded.LastTyped

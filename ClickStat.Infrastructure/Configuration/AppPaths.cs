@@ -16,6 +16,14 @@ public sealed class AppPaths
     public string WordExclusionsDirectory =>
         Path.Combine(ApplicationDirectory, "word-exclusions");
 
+    public string ThemeSettingsPath => Path.Combine(DataDirectory, "ui-theme.txt");
+    public string LanguageSettingsPath => Path.Combine(DataDirectory, "ui-language.txt");
+    public string BackgroundSettingsPath => Path.Combine(DataDirectory, "background.txt");
+    public string LocalizationDirectory => Path.Combine(ApplicationDirectory, "Localization");
+    public string DefaultBackgroundPath => Path.Combine(ApplicationDirectory, "Assets", "fill.jpg");
+    public string DiagnosticsDirectory => Path.Combine(DataDirectory, "diagnostics");
+    public string DiagnosticsExecutablePath => Path.Combine(ApplicationDirectory, "ClickStat.Diagnostics.exe");
+
     public string BackupDirectory =>
         Path.Combine(DataDirectory, "backups");
 

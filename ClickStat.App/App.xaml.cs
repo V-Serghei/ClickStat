@@ -22,12 +22,12 @@ public partial class App : Application
     public App()
     {
         PerformanceLog.Record("event", "application.construct");
-        _ = Task.Run(StartDiagnostics);
         using var timing = PerformanceLog.Measure("startup.configure_services");
         var services = new ServiceCollection();
         ConfigureServices(services);
         ServiceProvider = services.BuildServiceProvider();
         ViewModelLocator.Current.ServiceProvider = ServiceProvider;
+        _ = Task.Run(() => StartDiagnostics(ServiceProvider.GetRequiredService<AppPaths>()));
     }
 
     private async void Application_Startup(object sender, StartupEventArgs e)
@@ -67,11 +67,11 @@ public partial class App : Application
         }, DispatcherPriority.ContextIdle);
     }
 
-    private static void StartDiagnostics()
+    private static void StartDiagnostics(AppPaths paths)
     {
         try
         {
-            string monitor = System.IO.Path.Combine(AppContext.BaseDirectory, "ClickStat.Diagnostics.exe");
+            string monitor = paths.DiagnosticsExecutablePath;
             if (!System.IO.File.Exists(monitor))
             {
                 PerformanceLog.Record("error", "diagnostics.missing");
@@ -85,6 +85,8 @@ public partial class App : Application
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden
             };
+            start.Environment["CLICKSTAT_DIAGNOSTICS_DIR"] =
+                Environment.GetEnvironmentVariable("CLICKSTAT_DIAGNOSTICS_DIR") ?? paths.DiagnosticsDirectory;
             start.ArgumentList.Add(current.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
             start.ArgumentList.Add(current.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Process.Start(start)?.Dispose();
@@ -99,6 +101,8 @@ public partial class App : Application
     private static void ConfigureServices(IServiceCollection s)
     {
         s.AddSingleton(AppPaths.CreateDefault());
+        s.AddSingleton<KeyDataProcessor>();
+        s.AddSingleton<KeyGetDataClick>();
         // Core infrastructure
         s.AddSingleton<IStartupService, StartupService>();
         s.AddSingleton<ITrayService, TrayService>();

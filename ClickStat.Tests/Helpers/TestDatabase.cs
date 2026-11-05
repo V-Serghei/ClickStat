@@ -14,6 +14,7 @@ internal sealed class TestDatabase : IDisposable
         Path.GetTempPath(), $"ClickStat-tests-{Guid.NewGuid():N}");
     private readonly string _connectionString;
     private string DbPath => Path.Combine(_directory, "key_statistics.db");
+    public AppPaths Paths => new(_directory, _directory);
 
     public TestDatabase()
     {
@@ -25,7 +26,7 @@ internal sealed class TestDatabase : IDisposable
 
     public WordProcessor CreateProcessor(
         IWordStatisticsRepository? repository = null) => new(
-        paths: new AppPaths(_directory, _directory),
+        paths: Paths,
         autoFlushEnabled: false,
         repository: repository);
     

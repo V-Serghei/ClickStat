@@ -6,7 +6,12 @@ namespace ClickStat.Core.Services;
 
 public class GetDataClickService : IGetDataClick
 {
-    private readonly KeyGetDataClick _keyGetDataClick = new();
+    private readonly KeyGetDataClick _keyGetDataClick;
+
+    public GetDataClickService(KeyGetDataClick keyGetDataClick)
+    {
+        _keyGetDataClick = keyGetDataClick;
+    }
 
     public Task<List<KeyStatistics>> GetKeyStatistics() =>
         _keyGetDataClick.GetKeyStatistics();

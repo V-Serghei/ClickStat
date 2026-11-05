@@ -354,11 +354,6 @@ namespace ClickStat.Infrastructure.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
 
-                    b.Property<bool>("IsKnown")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(false);
-
                     b.Property<DateTime>("LastTyped")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT")

@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -9,9 +10,8 @@ namespace ClickStat.Presentation.Services;
 
 public sealed class ThemeService : INotifyPropertyChanged
 {
-    private static readonly string SettingsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KeyClick");
-    private static readonly string ThemeFile = Path.Combine(SettingsDir, "ui-theme.txt");
+    private static readonly AppPaths Paths = AppPaths.CreateDefault();
+    private static readonly string ThemeFile = Paths.ThemeSettingsPath;
 
     private bool _isLightTheme;
 
@@ -79,7 +79,7 @@ public sealed class ThemeService : INotifyPropertyChanged
     {
         try
         {
-            Directory.CreateDirectory(SettingsDir);
+            Directory.CreateDirectory(Paths.DataDirectory);
             File.WriteAllText(ThemeFile, IsLightTheme ? "light" : "dark");
         }
         catch

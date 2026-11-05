@@ -256,11 +256,6 @@ public sealed class WordProcessor : IDisposable
         return WordCandidateFilter.IsWordCandidate(raw);
     }
 
-    private static bool IsRecognizedWord(string word)
-    {
-        return EnglishDictionary.Contains(word);
-    }
-
     private void CompleteWord()
     {
         if (_buffer.Length < MinWordLength)
@@ -379,14 +374,7 @@ public sealed class WordProcessor : IDisposable
         if (invalidWords.Count > 0)
             ctx.WordStatistics.RemoveRange(invalidWords);
 
-        foreach (var word in words.Except(invalidWords))
-        {
-            bool isKnown = IsRecognizedWord(word.Word);
-            if (word.IsKnown != isKnown)
-                word.IsKnown = isKnown;
-        }
-
-        if (invalidWords.Count > 0  || ctx.ChangeTracker.HasChanges())
+        if (invalidWords.Count > 0)
             ctx.SaveChanges();
     }
 

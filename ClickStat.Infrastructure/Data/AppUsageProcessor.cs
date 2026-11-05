@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.EntityFrameworkCore;
@@ -46,12 +47,17 @@ public sealed class AppUsageProcessor : IDisposable
         ["windowsterminal.exe"] = "Windows Terminal"
     };
 
-    public AppUsageProcessor()
+    public AppUsageProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        _dbPath = Path.Combine(docs, "KeyClick", "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _flushTimer = new Timer(FlushIntervalSeconds * 1000) { AutoReset = true };
+        _dbPath = paths.DatabasePath;
+
+        _flushTimer = new Timer(FlushIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _flushTimer.Elapsed += async (_, _) => await Flush();
         _flushTimer.Start();
     }

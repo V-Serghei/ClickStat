@@ -1,4 +1,5 @@
 using System.IO;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.EntityFrameworkCore;
@@ -9,14 +10,11 @@ public class KeyGetDataClick
 {
     private readonly string _dbPath;
 
-    public KeyGetDataClick()
+    public KeyGetDataClick(AppPaths paths)
     {
-        var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folderPath    = Path.Combine(documentsPath, "KeyClick");
-        Directory.CreateDirectory(folderPath);
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _dbPath = Path.Combine(folderPath, "key_statistics.db");
-
+        _dbPath = paths.DatabasePath;
     }
 
     public async Task<List<KeyStatistics>> GetKeyStatistics()

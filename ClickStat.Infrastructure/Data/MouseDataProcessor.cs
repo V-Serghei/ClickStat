@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.Data.Sqlite;
@@ -47,20 +48,28 @@ public class MouseDataProcessor : IDisposable
     private readonly Timer _cursorSampleTimer;
     private readonly SemaphoreSlim _flushGate = new(1, 1);
 
-    public MouseDataProcessor()
+    public MouseDataProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folder = Path.Combine(docs, "KeyClick");
-        Directory.CreateDirectory(folder);
-        _dbPath = Path.Combine(folder, "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+
+        _dbPath = paths.DatabasePath;
 
         EnsureDefaultButtons();
         LoadRegisteredCodes();
 
-        _saveTimer = new Timer(SaveIntervalSeconds * 1000) { AutoReset = true };
+        _saveTimer = new Timer(SaveIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _saveTimer.Elapsed += async (_, _) => await FlushToDatabase();
         _saveTimer.Start();
-        _cursorSampleTimer = new Timer(1000) { AutoReset = true };
+
+        _cursorSampleTimer = new Timer(1000)
+        {
+            AutoReset = true
+        };
+
         _cursorSampleTimer.Elapsed += (_, _) => SampleCursorPosition();
         _cursorSampleTimer.Start();
     }

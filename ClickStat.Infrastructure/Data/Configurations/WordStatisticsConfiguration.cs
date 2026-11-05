@@ -25,8 +25,5 @@ public sealed class WordStatisticsConfiguration
 
         builder.Property(word => word.LastTyped)
             .HasDefaultValueSql("''");
-
-        builder.Property(word => word.IsKnown)
-            .HasDefaultValue(false);
     }
 }

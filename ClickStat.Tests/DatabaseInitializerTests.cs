@@ -40,6 +40,35 @@ public sealed class DatabaseInitializerTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoveWordRecognitionFlag_PreservesWordsAndCounts()
+    {
+        await using (var previous = new DataContext(DbPath))
+        {
+            await previous.GetService<IMigrator>().MigrateAsync("20261104130337_RemoveLegacyKeyBigrams");
+            await previous.Database.ExecuteSqlRawAsync("""
+                INSERT INTO WordStatistics (Word, LanguageCode, Count, LastTyped, IsKnown)
+                VALUES ('hello', 'EN', 15, '2026-11-04 12:00:00', 1);
+                """);
+        }
+
+        var result = await DatabaseInitializer.InitializeAsync(DbPath);
+
+        Assert.Equal(1, result.AppliedMigrations);
+        Assert.NotNull(result.BackupPath);
+        await using var current = new DataContext(DbPath);
+        var word = Assert.Single(await current.WordStatistics.ToListAsync());
+        Assert.Equal("hello", word.Word);
+        Assert.Equal("EN", word.LanguageCode);
+        Assert.Equal(15, word.Count);
+        Assert.Equal(new DateTime(2026, 11, 4, 12, 0, 0), word.LastTyped);
+
+        await current.Database.OpenConnectionAsync();
+        using var query = current.Database.GetDbConnection().CreateCommand();
+        query.CommandText = "SELECT COUNT(*) FROM pragma_table_info('WordStatistics') WHERE name = 'IsKnown'";
+        Assert.Equal(0L, Convert.ToInt64(await query.ExecuteScalarAsync()));
+    }
+
+    [Fact]
     public async Task RepeatedRun_PreservesData_AndDoesNotCreateAnotherBackup()
     {
         await DatabaseInitializer.InitializeAsync(DbPath);
@@ -78,7 +107,8 @@ public sealed class DatabaseInitializerTests : IDisposable
 
         var result = await DatabaseInitializer.InitializeAsync(DbPath);
 
-        Assert.Equal(1, result.AppliedMigrations);
+        await using var migrated = new DataContext(DbPath);
+        Assert.Equal(migrated.Database.GetMigrations().Count() - 1, result.AppliedMigrations);
         Assert.NotNull(result.BackupPath);
         Assert.True(File.Exists(result.BackupPath));
         await using var current = new DataContext(DbPath);

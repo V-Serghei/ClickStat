@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.EntityFrameworkCore;
@@ -22,12 +23,17 @@ public sealed class HourlyActivityProcessor : IDisposable
     private readonly Dictionary<int, int> _buffer = new(); // Id → count delta
     private bool _slotsReady;
 
-    public HourlyActivityProcessor()
+    public HourlyActivityProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        _dbPath  = Path.Combine(docs, "KeyClick", "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _timer = new Timer(FlushIntervalSeconds * 1000) { AutoReset = true };
+        _dbPath = paths.DatabasePath;
+
+        _timer = new Timer(FlushIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _timer.Elapsed += async (_, _) => await Flush();
         _timer.Start();
     }

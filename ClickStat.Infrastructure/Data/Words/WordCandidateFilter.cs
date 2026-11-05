@@ -28,7 +28,7 @@ public static class WordCandidateFilter
 
             repeatCount = c == previousChar ? repeatCount + 1 : 1;
 
-            if (repeatCount > 2)
+            if (repeatCount >= 5)
                 return false;
 
             previousChar = c;

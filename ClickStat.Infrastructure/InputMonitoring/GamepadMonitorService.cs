@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
@@ -32,12 +33,10 @@ public sealed class GamepadMonitorService : IDisposable
 
     public bool IsRunning { get; private set; }
 
-    public GamepadMonitorService()
+    public GamepadMonitorService(AppPaths paths)
     {
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folder = Path.Combine(documents, "KeyClick");
-        Directory.CreateDirectory(folder);
-        _dbPath = Path.Combine(folder, "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+        _dbPath = paths.DatabasePath;
         _connectionString = BuildConnectionString(_dbPath);
     }
 
