@@ -33,3 +33,14 @@ internal sealed class FakeKeyStatisticsService : IGetDataClick
     public Task<Dictionary<DateTime, int>> GetDailyClickCounts(DateTime from, DateTime to) =>
         Task.FromResult(new Dictionary<DateTime, int>());
 }
+
+internal sealed class FakeTypingTrainerWindowService : ClickStat.Presentation.Services.ITypingTrainerWindowService
+{
+    public int ShowCount { get; private set; }
+
+    public event EventHandler? TrainerClosed;
+
+    public void Show() => ShowCount++;
+
+    public void RaiseClosed() => TrainerClosed?.Invoke(this, EventArgs.Empty);
+}

@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using ClickStat.Infrastructure.Data;
 using ClickStat.Presentation.Services;
-using ClickStat.Presentation.Views;
 
 namespace ClickStat.Presentation.ViewModels;
 
@@ -30,15 +29,28 @@ public sealed class TrainingSessionChartItem
 public sealed class TrainingProgressViewModel : INotifyPropertyChanged
 {
     private readonly TypingTrainingProcessor _processor;
-    private readonly LiveEventBus _liveBus;
-    private TypingTrainerWindow? _typingTrainerWindow;
+    private readonly ITypingTrainerWindowService _typingTrainerWindowService;
 
-    public TrainingProgressViewModel(TypingTrainingProcessor processor, LiveEventBus liveBus)
+    public TrainingProgressViewModel(
+        TypingTrainingProcessor processor,
+        ITypingTrainerWindowService typingTrainerWindowService)
     {
         _processor = processor;
-        _liveBus = liveBus;
+        _typingTrainerWindowService = typingTrainerWindowService;
+        // Reload after every trainer session, wherever the trainer was opened from.
+        _typingTrainerWindowService.TrainerClosed += OnTrainerClosed;
         OpenTypingTrainerCommand = new RelayCommand(_ => OpenTypingTrainer());
     }
+
+    private string _loadError = "";
+    public string LoadError
+    {
+        get => _loadError;
+        private set { if (_loadError == value) return; _loadError = value; OnPropertyChanged(); }
+    }
+
+    // LoadAsync reports its own errors, so this async void handler cannot crash the app.
+    private async void OnTrainerClosed(object? sender, EventArgs e) => await LoadAsync();
 
     private bool _isLoading;
     public bool IsLoading
@@ -59,34 +71,13 @@ public sealed class TrainingProgressViewModel : INotifyPropertyChanged
     public ObservableCollection<TrainingSessionChartItem> ChartItems { get; } = new();
     public ICommand OpenTypingTrainerCommand { get; }
 
-    private void OpenTypingTrainer()
-    {
-        if (_typingTrainerWindow is { IsVisible: true })
-        {
-            _typingTrainerWindow.Activate();
-            return;
-        }
+    private void OpenTypingTrainer() => _typingTrainerWindowService.Show();
 
-        var vm = new TypingTrainerViewModel(_liveBus, _processor);
-        var window = new TypingTrainerWindow
-        {
-            Owner = System.Windows.Application.Current.MainWindow,
-            DataContext = vm
-        };
-
-        window.Closed += async (_, _) =>
-        {
-            _typingTrainerWindow = null;
-            await LoadAsync();
-        };
-
-        _typingTrainerWindow = window;
-        window.Show();
-    }
-
+    /// <summary>Reloads progress from the database. A failure is shown in <see cref="LoadError"/>.</summary>
     public async Task LoadAsync()
     {
         IsLoading = true;
+        LoadError = "";
         try
         {
             var summariesTask = _processor.GetSummaryByLanguageAsync();
@@ -127,6 +118,10 @@ public sealed class TrainingProgressViewModel : INotifyPropertyChanged
             }
 
             HasData = Languages.Count > 0 || RecentResults.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            LoadError = ex.Message;
         }
         finally
         {

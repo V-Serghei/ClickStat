@@ -13,6 +13,7 @@ ClickStat is a Windows desktop app for people who want to understand how they us
 - **Application usage**: input activity grouped by foreground application.
 - **Gamepad tracking**: Xbox, PlayStation/DirectInput, and generic controller statistics with per-device history.
 - **Input templates**: save snippets, search them with `Alt + D`, paste or copy entries, and capture selected text with `Ctrl + Alt + Shift + D`.
+- **Typing trainer**: practice custom text with live key feedback, session-only keyboard counters, CPM/WPM, accuracy, errors, and saved progress by language.
 - **Themes and localization**: light/dark themes, Russian/English UI language switching, and JSON-backed translations.
 - **Local-first storage**: data is stored on the current machine under `~/Documents/KeyClick/key_statistics.db`.
 
@@ -91,6 +92,18 @@ The template system turns typed or selected text into reusable snippets.
 - Templates support search, preview, expand/collapse, paste, copy, and delete.
 - Full text can be loaded only when needed, keeping the picker lightweight.
 
+### Typing Trainer
+
+ClickStat includes a separate training window for focused typing practice.
+
+- Open it from the Keyboard tab or the Training page.
+- Paste any text, including Russian, English, mixed, or other Unicode content.
+- The exercise advances only when the expected character is typed.
+- Correct keys flash green; wrong keys flash red and count as errors.
+- The session keyboard starts from zero and counts every valid press, including mistakes, until the next Start/Reset or window close.
+- When the text is finished, a result window shows speed, accuracy, errors, and time; the cards in the trainer stay visible until the next Start, Reset, or text change.
+- Finished results are saved locally for language progress and recent-session history.
+
 ### Mouse Tracking
 
 Mouse statistics include:
@@ -120,6 +133,16 @@ The gamepad view is designed for both live feedback and long-term history:
 - per-device button and stick movement totals;
 - connected/disconnected state;
 - visual controller layout and compact statistics mode.
+
+### Training Progress
+
+Typing trainer results are grouped into progress views:
+
+- per-language progress summaries;
+- recent training sessions;
+- best and average speed metrics;
+- accuracy and error trends;
+- local SQLite storage for completed training results.
 
 ### Themes, Language, and Settings
 
@@ -151,6 +174,8 @@ The app records input statistics and optional text templates. Word and phrase co
 While performance issues are being investigated, ClickStat starts a separate low-priority monitor. It samples ClickStat and system CPU, memory, disk I/O, thread and handle counts every two seconds. It also records running process names and their resource use every 30 seconds, or every 10 seconds during a CPU spike. ClickStat writes timestamps for database flushes and page loads, plus aggregate input and UI event counts every 10 seconds. This makes it possible to compare a slowdown with the work happening at that time even if the UI stops responding.
 
 Logs are stored in `%USERPROFILE%\Documents\KeyClick\diagnostics` as `resources.jsonl` and `operations.jsonl`, with one rotated copy of each (`.1`). They use UTC timestamps and have a combined size limit of about 40 MB. The logs contain process names and resource measurements, but no typed text or key names. To investigate a freeze, keep the four files and note the approximate local time when it occurred.
+
+Typing trainer results store summary metrics such as language, text length, speed, accuracy, errors, duration, and completion time. The original training text is not stored as part of the saved result.
 
 ## Tech Stack
 

@@ -143,6 +143,7 @@ public partial class App : Application
         s.AddSingleton<AppUsageProcessor>();
         s.AddSingleton<InputTemplateProcessor>();
         s.AddSingleton<TypingTrainingProcessor>();
+        s.AddSingleton<ITypingTrainerWindowService, TypingTrainerWindowService>();
         s.AddSingleton<MouseDataProcessor>();  // shared instance for ActivityViewModel
         s.AddSingleton<GamepadMonitorService>();
         s.AddSingleton<IAchievementService, AchievementService>();
@@ -161,7 +162,7 @@ public partial class App : Application
         s.AddTransient<WordsViewModel>();
         s.AddTransient<AppsViewModel>();
         s.AddTransient<GamepadsViewModel>();
-        s.AddTransient<TrainingProgressViewModel>();
+        s.AddSingleton<TrainingProgressViewModel>(); // subscribes to the singleton trainer window service
         s.AddTransient<AchievementsViewModel>();
         s.AddTransient<SettingsViewModel>();
         s.AddSingleton<MainViewModel>();
