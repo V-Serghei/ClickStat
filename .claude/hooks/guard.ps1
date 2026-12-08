@@ -49,8 +49,12 @@ function Test-ReleaseAppRunning {
 function Get-BlockReason([string]$text) {
     if (-not $text) { return '' }
 
-    # 2. User data folder.
-    if ($text -match '(?i)Documents["'']?\s*[\\/]+\s*["'']?KeyClick' -or $text -match '(?i)MyDocuments.*KeyClick') {
+    # 2. User data folder: a literal path, or a path built from the Documents folder.
+    # Searching source code for the words (grep, rg, git grep, Select-String, findstr)
+    # is allowed unless the command contains the literal path itself.
+    $isSearch = $text -match '(?i)^\s*(grep|egrep|rg|findstr|Select-String|git\s+grep)\b'
+    $buildsPath = $text -match '(?i)(GetFolderPath|SpecialFolder|\[Environment\]).*MyDocuments.*KeyClick'
+    if ($text -match '(?i)Documents["'']?\s*[\\/]+\s*["'']?KeyClick' -or ($buildsPath -and -not $isSearch)) {
         return 'The command names Documents\KeyClick, the user''s real ClickStat data. ' +
             'Tests and tools must use temporary data. If the user needs something from that folder, ask them to do it themselves.'
     }
