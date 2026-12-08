@@ -1,6 +1,7 @@
 using ClickStat.Infrastructure.Configuration;
 using System.Globalization;
 using System.IO;
+using ClickStat.Infrastructure.Data.Abstractions;
 using Microsoft.Data.Sqlite;
 
 namespace ClickStat.Infrastructure.Data;
@@ -25,7 +26,7 @@ public sealed record TypingTrainingSummary(
     int TotalCorrectChars,
     int TotalErrors);
 
-public sealed class TypingTrainingProcessor
+public sealed class TypingTrainingProcessor : ITypingTrainingResultStore
 {
     private const int RecentLimit = 60;
     private readonly string _connectionString;

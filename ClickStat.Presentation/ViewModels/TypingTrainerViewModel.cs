@@ -4,8 +4,9 @@ using System.Runtime.CompilerServices;
 using System.Windows.Forms;
 using System.Windows.Input;
 using System.Windows.Threading;
-using ClickStat.Infrastructure.Data;
+using ClickStat.Infrastructure.Data.Abstractions;
 using ClickStat.Infrastructure.Services;
+using ClickStat.Presentation.Model;
 using ClickStat.Presentation.Services;
 
 namespace ClickStat.Presentation.ViewModels;
@@ -33,23 +34,25 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
 {
     private const int PreviewPageLength = 48;
     private readonly LiveEventBus _liveBus;
-    private readonly TypingTrainingProcessor _processor;
+    private readonly ITypingTrainingResultStore _resultStore;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _keyFlashTimer;
     private readonly DispatcherTimer _layoutTimer;
     private readonly Dictionary<string, TrainingKeyStat> _keyStats = new(StringComparer.OrdinalIgnoreCase);
-    private DateTime _startedAt;
-    private TimeSpan _pausedElapsed;
+    private readonly TypingTrainingSession _session;
     private bool _disposed;
     private bool _resultSaved;
     private bool _isFinishing;
+    // Changes on every reset, so a save that finishes late cannot mark a newer attempt as saved.
+    private int _attempt;
 
     public event Action<TrainingSessionResult>? SessionFinished;
 
-    public TypingTrainerViewModel(LiveEventBus liveBus, TypingTrainingProcessor processor)
+    public TypingTrainerViewModel(LiveEventBus liveBus, ITypingTrainingResultStore resultStore, TimeProvider? time = null)
     {
         _liveBus = liveBus;
-        _processor = processor;
+        _resultStore = resultStore;
+        _session = new TypingTrainingSession(time);
         StartCommand = new RelayCommand(_ => Start());
         PauseCommand = new RelayCommand(_ => TogglePause());
         ResetCommand = new RelayCommand(_ => Reset());
@@ -72,14 +75,13 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
         UpdatePreview();
     }
 
-    private string _sourceText = "";
     public string SourceText
     {
-        get => _sourceText;
+        get => _session.SourceText;
         set
         {
-            if (_sourceText == value) return;
-            _sourceText = (value ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+            if (_session.SourceText == value) return;
+            _session.SourceText = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanStart));
             if (!IsRunning && !IsPaused)
@@ -129,72 +131,11 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
         private set { _lastError = value; OnPropertyChanged(); }
     }
 
-    private bool _isRunning;
-    public bool IsRunning
-    {
-        get => _isRunning;
-        private set
-        {
-            if (_isRunning == value) return;
-            _isRunning = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(CanStart));
-            OnPropertyChanged(nameof(IsTextLocked));
-        }
-    }
-
-    private bool _isPaused;
-    public bool IsPaused
-    {
-        get => _isPaused;
-        private set
-        {
-            if (_isPaused == value) return;
-            _isPaused = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(IsTextLocked));
-        }
-    }
-
-    private int _position;
-    public int Position
-    {
-        get => _position;
-        private set
-        {
-            if (_position == value) return;
-            _position = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(ProgressPercent));
-            OnPropertyChanged(nameof(RemainingCharacters));
-        }
-    }
-
-    private int _correctChars;
-    public int CorrectChars
-    {
-        get => _correctChars;
-        private set
-        {
-            if (_correctChars == value) return;
-            _correctChars = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(Accuracy));
-        }
-    }
-
-    private int _errors;
-    public int Errors
-    {
-        get => _errors;
-        private set
-        {
-            if (_errors == value) return;
-            _errors = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(Accuracy));
-        }
-    }
+    public bool IsRunning => _session.IsRunning;
+    public bool IsPaused => _session.IsPaused;
+    public int Position => _session.Position;
+    public int CorrectChars => _session.CorrectChars;
+    public int Errors => _session.Errors;
 
     private double _cpm;
     public double Cpm
@@ -217,13 +158,13 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
         private set { if (_elapsedSeconds == value) return; _elapsedSeconds = value; OnPropertyChanged(); }
     }
 
-    public int TotalCharacters => SourceText.Length;
-    public int RemainingCharacters => Math.Max(0, TotalCharacters - Position);
-    public double ProgressPercent => TotalCharacters == 0 ? 0 : Math.Round(Position * 100.0 / TotalCharacters, 1);
-    public double Accuracy => CorrectChars + Errors == 0 ? 100 : Math.Round(CorrectChars * 100.0 / (CorrectChars + Errors), 1);
-    public bool CanStart => !IsRunning && !string.IsNullOrEmpty(SourceText);
-    public bool IsTextLocked => IsRunning || IsPaused;
-    public string DetectedLanguage => DetectLanguage(SourceText);
+    public int TotalCharacters => _session.TotalCharacters;
+    public int RemainingCharacters => _session.RemainingCharacters;
+    public double ProgressPercent => _session.ProgressPercent;
+    public double Accuracy => _session.Accuracy;
+    public bool CanStart => !IsRunning && !_isFinishing && !string.IsNullOrEmpty(SourceText);
+    public bool IsTextLocked => IsRunning || IsPaused || _isFinishing;
+    public string DetectedLanguage => _session.DetectedLanguage;
     public ObservableCollection<TrainingKeyStat> KeyStats { get; } = new();
     public Dictionary<string, int> SessionKeyCounts { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -258,12 +199,9 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
         if (!CanStart) return;
 
         ResetProgressOnly();
-        _resultSaved = false;
-        _startedAt = DateTime.Now;
-        _pausedElapsed = TimeSpan.Zero;
-        IsRunning = true;
-        IsPaused = false;
-        Status = "Training started";
+        _session.Start();
+        NotifyRunStateChanged();
+        Status = Loc("Training.StartedStatus");
         _timer.Start();
     }
 
@@ -273,27 +211,23 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
 
         if (IsRunning)
         {
+            _session.Pause();
             RefreshTiming();
-            _pausedElapsed = TimeSpan.FromSeconds(ElapsedSeconds);
-            IsRunning = false;
-            IsPaused = true;
             _timer.Stop();
-            Status = "Paused";
+            Status = Loc("Training.PausedStatus");
         }
         else
         {
-            _startedAt = DateTime.Now;
-            IsRunning = true;
-            IsPaused = false;
+            _session.Resume();
             _timer.Start();
-            Status = "Training resumed";
+            Status = Loc("Training.ResumedStatus");
         }
+        NotifyRunStateChanged();
     }
 
     private void Reset()
     {
-        IsRunning = false;
-        IsPaused = false;
+        if (_isFinishing) return;
         _timer.Stop();
         ResetProgressOnly();
         Status = "";
@@ -304,40 +238,59 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
         if (Position == 0 || _resultSaved || _isFinishing)
             return;
 
+        // Start, Reset and text edits stay blocked until the save completes.
         _isFinishing = true;
+        var attempt = _attempt;
 
         try
         {
+            _session.Stop();
             RefreshTiming();
-            IsRunning = false;
-            IsPaused = false;
+            NotifyRunStateChanged();
             _timer.Stop();
 
+            // Capture the result before awaiting, so it describes this attempt only.
+            var language = DetectedLanguage;
+            var textLength = TotalCharacters;
+            var correctChars = CorrectChars;
+            var errors = Errors;
+            var accuracy = Accuracy;
+            var cpm = Cpm;
+            var wpm = Wpm;
+            var duration = Math.Max(ElapsedSeconds, 1);
+
+            var saved = false;
             string saveError = "";
             try
             {
-                await _processor.SaveResultAsync(
-                    DetectedLanguage, TotalCharacters, CorrectChars, Errors,
-                    Accuracy, Cpm, Wpm, Math.Max(ElapsedSeconds, 1));
-                _resultSaved = true;
-                Status = "Result saved";
+                await _resultStore.SaveResultAsync(
+                    language, textLength, correctChars, errors, accuracy, cpm, wpm, duration);
+                saved = true;
             }
             catch (Exception ex)
             {
                 saveError = ex.Message;
-                Status = "Result could not be saved";
             }
 
-            SessionFinished?.Invoke(new TrainingSessionResult(DetectedLanguage, TotalCharacters,
-                CorrectChars, Errors, Accuracy, Cpm, Wpm, Math.Max(ElapsedSeconds, 1),
-                _resultSaved, saveError));
+            if (attempt == _attempt)
+            {
+                _resultSaved = saved;
+                Status = Loc(saved ? "Training.ResultSavedStatus" : "Training.SaveFailedStatus");
+            }
+
+            SessionFinished?.Invoke(new TrainingSessionResult(language, textLength,
+                correctChars, errors, accuracy, cpm, wpm, duration, saved, saveError));
         }
-        finally { _isFinishing = false; }
+        finally
+        {
+            _isFinishing = false;
+            NotifyRunStateChanged();
+        }
     }
 
     private async void OnKeyInput(Keys key, bool shift)
     {
-        if (!IsRunning || _disposed || Position >= SourceText.Length)
+        if (!IsRunning || _disposed || _session.IsComplete)
             return;
 
         if (IsIgnoredKey(key))
@@ -348,25 +301,31 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
             return;
 
         var keyName = key.ToString();
-        var expected = SourceText[Position];
-        if (actual.Value == expected)
+        var result = _session.Accept(actual.Value, out var expected);
+        if (result == TypingTrainingInputResult.Ignored)
+            return;
+
+        // The session keyboard counts every accepted press, mistakes included.
+        AddKeyStat(keyName);
+        if (result == TypingTrainingInputResult.Correct)
         {
             FlashKey(keyName, isError: false);
             LastError = "";
-            CorrectChars++;
-            Position++;
-            AddKeyStat(keyName);
+            NotifyProgressChanged();
             UpdatePreview();
             RefreshTiming();
 
-            if (Position >= SourceText.Length)
+            if (_session.IsComplete)
                 await FinishAsync();
         }
         else
         {
             FlashKey(keyName, isError: true);
-            Errors++;
-            LastError = $"Expected '{DisplayChar(expected)}', got '{DisplayChar(actual.Value)}'";
+            NotifyProgressChanged();
+            LastError = string.Format(
+                Loc("Training.ExpectedGot"),
+                TypingTrainingSession.DisplayChar(expected),
+                TypingTrainingSession.DisplayChar(actual.Value));
         }
     }
 
@@ -402,58 +361,36 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
 
     private void RefreshTiming()
     {
-        if (IsRunning)
-            ElapsedSeconds = Math.Max(0, (int)Math.Round((_pausedElapsed + (DateTime.Now - _startedAt)).TotalSeconds));
-
-        var minutes = Math.Max(ElapsedSeconds / 60.0, 1.0 / 60.0);
-        Cpm = Math.Round(CorrectChars / minutes, 1);
-        Wpm = Math.Round(CorrectChars / 5.0 / minutes, 1);
+        ElapsedSeconds = _session.ElapsedSeconds;
+        (Cpm, Wpm) = TypingTrainingSession.CalculateSpeed(CorrectChars, ElapsedSeconds);
     }
 
     private void ResetProgressOnly()
     {
+        _attempt++;
         _resultSaved = false;
         _keyStats.Clear();
         SessionKeyCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         KeyStats.Clear();
-        Position = 0;
-        CorrectChars = 0;
-        Errors = 0;
+        _session.ResetProgress();
         Cpm = 0;
         Wpm = 0;
         ElapsedSeconds = 0;
         LastError = "";
-        OnPropertyChanged(nameof(TotalCharacters));
+        NotifyRunStateChanged();
+        NotifyProgressChanged();
         OnPropertyChanged(nameof(SessionKeyCounts));
-        OnPropertyChanged(nameof(RemainingCharacters));
-        OnPropertyChanged(nameof(ProgressPercent));
-        OnPropertyChanged(nameof(Accuracy));
-        OnPropertyChanged(nameof(DetectedLanguage));
-        OnPropertyChanged(nameof(CanStart));
         UpdatePreview();
     }
 
     private void UpdatePreview()
     {
-        var safePosition = Math.Clamp(Position, 0, SourceText.Length);
-        var pageStart = safePosition == SourceText.Length && safePosition > 0
-            ? (safePosition - 1) / PreviewPageLength * PreviewPageLength
-            : safePosition / PreviewPageLength * PreviewPageLength;
-        var pageEnd = Math.Min(SourceText.Length, pageStart + PreviewPageLength);
-        TypedPrefix = DisplayPreview(SourceText.Substring(pageStart, safePosition - pageStart));
-
-        var next = safePosition < SourceText.Length ? SourceText[safePosition] : (char?)null;
-        CurrentCharacter = next is { } character && character != ' '
-            ? DisplayPreview(character.ToString()) : "";
-        CurrentSpace = next == ' ' ? "\u00a0" : "";
-
-        var upcomingStart = Math.Min(SourceText.Length, safePosition + 1);
-        UpcomingText = upcomingStart < pageEnd
-            ? DisplayPreview(SourceText.Substring(upcomingStart, pageEnd - upcomingStart)) : "";
+        var preview = _session.GetPreview(PreviewPageLength);
+        TypedPrefix = preview.TypedPrefix;
+        CurrentCharacter = preview.CurrentCharacter;
+        CurrentSpace = preview.CurrentSpace;
+        UpcomingText = preview.UpcomingText;
     }
-
-    private static string DisplayPreview(string text) => text
-        .Replace(' ', '\u00a0').Replace('\n', '↵').Replace('\r', '↵').Replace('\t', '⇥');
 
     private static bool IsIgnoredKey(Keys key) =>
         key is Keys.ShiftKey or Keys.LShiftKey or Keys.RShiftKey
@@ -461,22 +398,26 @@ public sealed class TypingTrainerViewModel : INotifyPropertyChanged, IDisposable
             or Keys.Menu or Keys.LMenu or Keys.RMenu
             or Keys.Capital;
 
-    private static string DisplayChar(char ch) => ch switch
-    {
-        '\n' => "Enter",
-        '\t' => "Tab",
-        ' ' => "Space",
-        _ => ch.ToString()
-    };
+    private static string Loc(string key) => LocalizationService.Instance[key];
 
-    private static string DetectLanguage(string text)
+    private void NotifyRunStateChanged()
     {
-        var cyrillic = text.Count(c => c >= '\u0400' && c <= '\u04FF');
-        var latin = text.Count(c => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'));
+        OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(IsPaused));
+        OnPropertyChanged(nameof(CanStart));
+        OnPropertyChanged(nameof(IsTextLocked));
+    }
 
-        if (cyrillic == 0 && latin == 0) return "Other";
-        if (cyrillic > 0 && latin > 0) return "Mixed";
-        return cyrillic > latin ? "Russian" : "English";
+    private void NotifyProgressChanged()
+    {
+        OnPropertyChanged(nameof(Position));
+        OnPropertyChanged(nameof(CorrectChars));
+        OnPropertyChanged(nameof(Errors));
+        OnPropertyChanged(nameof(TotalCharacters));
+        OnPropertyChanged(nameof(RemainingCharacters));
+        OnPropertyChanged(nameof(ProgressPercent));
+        OnPropertyChanged(nameof(Accuracy));
+        OnPropertyChanged(nameof(DetectedLanguage));
     }
 
     private void UpdateLayoutInfo(bool force = false)

@@ -16,7 +16,6 @@ using ClickStat.Infrastructure.Data;
 using ClickStat.Infrastructure.Services;
 using ClickStat.Presentation.Model;
 using ClickStat.Presentation.Services;
-using ClickStat.Presentation.Views;
 
 namespace ClickStat.Presentation.ViewModels;
 
@@ -25,8 +24,7 @@ public class KeyboardViewModel : INotifyPropertyChanged
     private readonly IGetDataClick _dataClickService;
     private readonly LiveEventBus  _liveBus;
     private readonly InputTemplateProcessor _inputTemplateProcessor;
-    private readonly TypingTrainingProcessor _typingTrainingProcessor;
-    private TypingTrainerWindow? _typingTrainerWindow;
+    private readonly ITypingTrainerWindowService _typingTrainerWindowService;
 
     // ── Loading state ──────────────────────────────────────────────────────
 
@@ -160,12 +158,12 @@ public class KeyboardViewModel : INotifyPropertyChanged
         IGetDataClick dataClickService,
         LiveEventBus liveBus,
         InputTemplateProcessor inputTemplateProcessor,
-        TypingTrainingProcessor typingTrainingProcessor)
+        ITypingTrainerWindowService typingTrainerWindowService)
     {
         _dataClickService = dataClickService;
         _liveBus          = liveBus;
         _inputTemplateProcessor = inputTemplateProcessor;
-        _typingTrainingProcessor = typingTrainingProcessor;
+        _typingTrainerWindowService = typingTrainerWindowService;
 
         ClearSessionInputCommand = new RelayCommand(_ => ClearSessionInput());
         CopySessionInputCommand = new RelayCommand(_ => CopySessionInput());
@@ -184,24 +182,7 @@ public class KeyboardViewModel : INotifyPropertyChanged
 
     }
 
-    private void OpenTypingTrainer()
-    {
-        if (_typingTrainerWindow is { IsVisible: true })
-        {
-            _typingTrainerWindow.Activate();
-            return;
-        }
-
-        var vm = new TypingTrainerViewModel(_liveBus, _typingTrainingProcessor);
-        var window = new TypingTrainerWindow
-        {
-            Owner = System.Windows.Application.Current.MainWindow,
-            DataContext = vm
-        };
-        window.Closed += (_, _) => _typingTrainerWindow = null;
-        _typingTrainerWindow = window;
-        window.Show();
-    }
+    private void OpenTypingTrainer() => _typingTrainerWindowService.Show();
 
     // ── DB load ────────────────────────────────────────────────────────────
 
@@ -234,7 +215,7 @@ public class KeyboardViewModel : INotifyPropertyChanged
         MaxCount   = KeyCounts.Values.Any() ? KeyCounts.Values.Max() : 1;
 
         var custom = mergedCounts
-            .Where(kv => !StandardKeys.Contains(kv.Key) && !IsIgnoredSyntheticKey(kv.Key) && kv.Value > 0)
+            .Where(kv => !KeyboardLayoutDefinition.StandardKeyNames.Contains(kv.Key) && !IsIgnoredSyntheticKey(kv.Key) && kv.Value > 0)
             .OrderByDescending(kv => kv.Value)
             .Select(kv => new CustomKeyItem { KeyName = kv.Key, Count = kv.Value });
 
@@ -269,7 +250,7 @@ public class KeyboardViewModel : INotifyPropertyChanged
             if (!_isLiveActive) continue;
             if (!IsModifierName(keyName) && batch.LiveKeyCounts.TryGetValue(keyName, out var liveCount))
                 for (var i = 0; i < liveCount; i++) _wpmWindow.Enqueue(now);
-            if (!StandardKeys.Contains(keyName) && !IsIgnoredSyntheticKey(keyName))
+            if (!KeyboardLayoutDefinition.StandardKeyNames.Contains(keyName) && !IsIgnoredSyntheticKey(keyName))
             {
                 var existing = CustomKeys.FirstOrDefault(k => k.KeyName == keyName);
                 if (existing is not null) existing.Count = KeyCounts.GetValueOrDefault(keyName);
@@ -446,29 +427,6 @@ public class KeyboardViewModel : INotifyPropertyChanged
         LayoutName = name;
         Converters.KeyNameToLabelConverter.CurrentLayoutCode = code;
     }
-
-    // All key names shown in the XAML keyboard layout
-    private static readonly HashSet<string> StandardKeys = new()
-    {
-        "Escape",
-        "F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12",
-        "Oemtilde","D1","D2","D3","D4","D5","D6","D7","D8","D9","D0",
-        "OemMinus","Oemplus","Back",
-        "Tab","Q","W","E","R","T","Y","U","I","O","P","Oem4","Oem6","OemPipe",
-        "Capital","A","S","D","F","G","H","J","K","L","OemSemicolon","OemQuotes","Enter",
-        "LShiftKey","Z","X","C","V","B","N","M","Oemcomma","OemPeriod","Oem2","RShiftKey",
-        "LControlKey","LWin","LMenu","Space","RMenu","RControlKey",
-        "PrintScreen","LaunchApplication2","MediaStop",
-        "Insert","Home","PageUp","Delete","End","Next",
-        "Up","Left","Down","Right",
-        "MediaPreviousTrack","MediaPlayPause","MediaNextTrack",
-        "VolumeMute","VolumeDown","VolumeUp",
-        "Clear","NumLock","Divide","Multiply","Subtract",
-        "NumPad7","NumPad8","NumPad9",
-        "NumPad4","NumPad5","NumPad6",
-        "NumPad1","NumPad2","NumPad3",
-        "NumPad0","Decimal","Add"
-    };
 
     // ── INotifyPropertyChanged ─────────────────────────────────────────────
 

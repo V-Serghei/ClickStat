@@ -113,7 +113,7 @@ public sealed class LiveFeedbackViewModelTests
         {
             var bus = new LiveEventBus(dispatcher);
             var vm = new KeyboardViewModel(new FakeKeyStatisticsService(), bus,
-                new InputTemplateProcessor(db.Paths), new TypingTrainingProcessor(db.Paths));
+                new InputTemplateProcessor(db.Paths), new FakeTypingTrainerWindowService());
             var countNotifications = 0;
             vm.PropertyChanged += (_, args) =>
             {
