@@ -18,21 +18,26 @@
                     <TextBlock Text="{Binding TotalCount}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}"/>
                 </StackPanel>
             </StackPanel>
-            <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Achievements.Refresh]}" Command="{Binding RefreshCommand}" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Achievements.Refresh]}" Command="{Binding RefreshCommand}" Style="{DynamicResource AccentButtonStyle}" VerticalAlignment="Center"/>
         </Grid>
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <ScrollViewer.Style>
-                <Style TargetType="ScrollViewer">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsLoading}" Value="True">
-                            <Setter Property="IsHitTestVisible" Value="False"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </ScrollViewer.Style>
-            <StackPanel>
-                <TextBlock Text="{Binding Error}" Foreground="#FF8080" Margin="0,0,0,12" TextWrapping="Wrap"/>
-                <ItemsControl ItemsSource="{Binding Items}">
+        <ListBox x:Name="AchievementList" Grid.Row="1" ItemsSource="{Binding Rows}"
+                 Background="Transparent" BorderThickness="0" Padding="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0">
+            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                    <ContentPresenter/>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style></ListBox.ItemContainerStyle>
+            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemTemplate><DataTemplate>
+                <ItemsControl ItemsSource="{Binding Cards}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -73,10 +78,9 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
-        <!-- Keep the cards in layout beneath the overlay so batches are rendered
-             during loading instead of all being created when it disappears. -->
+            </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <!-- Keep the virtualized list in layout while the loading overlay is visible. -->
         <Border Grid.Row="1" Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}">
             <Border.Style>
                 <Style TargetType="Border">

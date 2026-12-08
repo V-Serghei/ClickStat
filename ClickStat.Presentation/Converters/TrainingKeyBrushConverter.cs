@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -34,6 +35,11 @@ public sealed class TrainingKeyBrushConverter : IMultiValueConverter
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) =>
         throw new NotImplementedException();
 
-    private static Brush Brush(string color) =>
-        new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+    private static readonly ConcurrentDictionary<string, Brush> Brushes = new();
+    private static Brush Brush(string color) => Brushes.GetOrAdd(color, static value =>
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(value));
+        brush.Freeze();
+        return brush;
+    });
 }

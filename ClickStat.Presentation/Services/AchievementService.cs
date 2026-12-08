@@ -1,3 +1,4 @@
+using ClickStat.Presentation.Services.Abstractions;
 using ClickStat.Infrastructure.Configuration;
 using System.Globalization;
 using System.IO;
@@ -13,7 +14,7 @@ public sealed record AchievementProgress(string Id, string Icon, string Category
     public bool IsUnlocked => UnlockedAt != null;
 }
 
-public sealed class AchievementService
+public sealed class AchievementService : IAchievementService
 {
     private readonly string _connectionString;
     private readonly ITrayService _tray;

@@ -112,7 +112,7 @@ public class OverviewViewModel : INotifyPropertyChanged
         InitChartStyle();
 
         // Always accumulate session keys — even when Overview tab is closed
-        _liveBus.KeyPressed += OnLiveKey;
+        _liveBus.BatchReceived += OnInputBatch;
         LocalizationService.Instance.PropertyChanged += OnLocalizationChanged;
     }
 
@@ -261,19 +261,21 @@ public class OverviewViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DailyStatsSeries));
     }
 
-    private void OnLiveKey(string keyName)
+    private void OnInputBatch(LiveInputBatch batch)
     {
+        var count = batch.KeyCounts.Values.Sum();
+        if (count == 0) return;
         if (_visibleTodayDate != DateTime.Today)
         {
             _visibleTodayDate = DateTime.Today;
-            ClicksToday = 0;
+            _clicksToday = 0;
         }
-
-        TotalClicks++;
-        ClicksToday++;
-        if (keyName == "Back")
-            _visibleBackspace++;
-
+        _totalClicks += count;
+        _clicksToday += count;
+        _visibleBackspace += batch.KeyCounts.GetValueOrDefault("Back");
+        if (!IsLiveActive) return;
+        OnPropertyChanged(nameof(TotalClicks));
+        OnPropertyChanged(nameof(ClicksToday));
         RefreshErrorRate();
     }
 

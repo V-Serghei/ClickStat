@@ -128,6 +128,8 @@
   "Settings.BreakTitle": "Break reminder",
   "Settings.BreakHint": "Notify you when you work too long without stopping",
   "Settings.BreakCheckbox": "Enable reminders",
+  "BreakReminder.Title": "ClickStat — Break reminder",
+  "BreakReminder.Message": "You have been working for {0} minutes without a break. Take a pause! 🧘",
   "Settings.Interval": "Interval (minutes):",
   "Settings.MinutesShort": "min",
   "Settings.IntervalHint": "Recommended: every 45-60 minutes",

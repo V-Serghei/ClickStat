@@ -128,6 +128,8 @@
   "Settings.BreakTitle": "⏸️ Напоминание о перерыве",
   "Settings.BreakHint": "Уведомление, если ты работаешь без остановки слишком долго",
   "Settings.BreakCheckbox": "Включить напоминания",
+  "BreakReminder.Title": "ClickStat — Напоминание о перерыве",
+  "BreakReminder.Message": "Ты работаешь {0} минут без перерыва. Сделай паузу! 🧘",
   "Settings.Interval": "Интервал (минуты):",
   "Settings.MinutesShort": "мин",
   "Settings.IntervalHint": "Рекомендуется: каждые 45–60 минут",

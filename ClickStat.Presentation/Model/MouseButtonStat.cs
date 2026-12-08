@@ -14,10 +14,21 @@ public class MouseButtonStat : INotifyPropertyChanged
         get => _count;
         set
         {
-            _count = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(FormattedCount));
+            SetCount(value, notify: true);
         }
+    }
+
+    public void SetCount(long count, bool notify)
+    {
+        if (_count == count) return;
+        _count = count;
+        if (notify) NotifyCountChanged();
+    }
+
+    public void NotifyCountChanged()
+    {
+        OnPropertyChanged(nameof(Count));
+        OnPropertyChanged(nameof(FormattedCount));
     }
 
     public string FormattedCount => _count switch
@@ -31,7 +42,7 @@ public class MouseButtonStat : INotifyPropertyChanged
     public bool IsActive
     {
         get => _isActive;
-        set { _isActive = value; OnPropertyChanged(); }
+        set { if (_isActive == value) return; _isActive = value; OnPropertyChanged(); }
     }
 
     public void DoActive() => IsActive = true;

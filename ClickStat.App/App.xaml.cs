@@ -1,3 +1,4 @@
+using ClickStat.Presentation.Services.Abstractions;
 using System.Windows;
 using System.Diagnostics;
 using System.Windows.Threading;
@@ -144,7 +145,7 @@ public partial class App : Application
         s.AddSingleton<TypingTrainingProcessor>();
         s.AddSingleton<MouseDataProcessor>();  // shared instance for ActivityViewModel
         s.AddSingleton<GamepadMonitorService>();
-        s.AddSingleton<AchievementService>();
+        s.AddSingleton<IAchievementService, AchievementService>();
 
         // Live bus (UI thread)
         s.AddSingleton(sp => new LiveEventBus(System.Windows.Application.Current.Dispatcher));

@@ -50,10 +50,7 @@ public class MouseViewModel : INotifyPropertyChanged
     // ── Custom buttons ────────────────────────────────────────────────────
     public ObservableCollection<MouseButtonStat> CustomButtons { get; } = new();
 
-    // ── Session deltas (accumulated regardless of active tab) ──────────────
-    // Reset to zero each time LoadDataAsync() is called (fresh DB load).
-    // Display = DB_value + session_delta.
-    private readonly Dictionary<int, long> _sessionClicks = new();
+    // Scroll deltas accumulate without notifying hidden controls.
     private long _sessionScrollUp;
     private long _sessionScrollDown;
 
@@ -101,6 +98,14 @@ public class MouseViewModel : INotifyPropertyChanged
                 foreach (var b in AllButtons) b.IsActive = false;
                 _flashExpiry.Clear();
                 _flashTimer.Stop();
+                _isScrollUpActive = _isScrollDownActive = false;
+                NotifyWheel();
+            }
+            else
+            {
+                foreach (var button in AllButtons) button.NotifyCountChanged();
+                ScrollUpNotches = _dbScrollUp + _sessionScrollUp;
+                ScrollDownNotches = _dbScrollDown + _sessionScrollDown;
             }
         }
     }
@@ -129,8 +134,12 @@ public class MouseViewModel : INotifyPropertyChanged
         RefreshCursorHeatmapCommand = new RelayCommand(_ => _ = LoadCursorHeatmapAsync());
 
         // Always subscribe to live bus — accumulate session deltas even when tab is closed
-        _liveBus.MouseButtonPressed += OnButtonPressedAlways;
-        _liveBus.MouseScrolled      += OnScrolledAlways;
+        _liveBus.BatchReceived += OnInputBatch;
+        MiddleButton.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MouseButtonStat.IsActive))
+                OnPropertyChanged(nameof(IsWheelActive));
+        };
 
     }
 
@@ -154,8 +163,11 @@ public class MouseViewModel : INotifyPropertyChanged
                 return (Buttons: buttons, Scroll: scroll);
             });
 
-            // Reset session deltas — we now have fresh DB data
-            lock (_sessionClicks) { _sessionClicks.Clear(); }
+            // A live event may arrive while the database snapshot is being read.
+            var liveCounts = AllButtons.ToDictionary(button => button.ButtonCode, button => button.Count);
+            var liveScrollUp = _dbScrollUp + _sessionScrollUp;
+            var liveScrollDown = _dbScrollDown + _sessionScrollDown;
+            // Start the next session from a baseline that never rolls the display backwards.
             _sessionScrollUp   = 0;
             _sessionScrollDown = 0;
 
@@ -169,16 +181,17 @@ public class MouseViewModel : INotifyPropertyChanged
             foreach (var btn in loaded.Buttons)
             {
                 var stat = FindButton(btn.ButtonCode);
-                if (stat != null) stat.Count = btn.Count;
+                if (stat != null) stat.Count = Math.Max(btn.Count, liveCounts.GetValueOrDefault(btn.ButtonCode));
             }
 
             CustomButtons.Clear();
             foreach (var btn in loaded.Buttons.Where(b => !standardCodes.Contains(b.ButtonCode) && b.IsRegistered))
-                CustomButtons.Add(new MouseButtonStat(btn.ButtonCode, btn.ButtonName) { Count = btn.Count });
+                CustomButtons.Add(new MouseButtonStat(btn.ButtonCode, btn.ButtonName)
+                    { Count = Math.Max(btn.Count, liveCounts.GetValueOrDefault(btn.ButtonCode)) });
 
             // DB baseline for scroll
-            _dbScrollUp   = loaded.Scroll?.ScrollUpNotches   ?? 0;
-            _dbScrollDown = loaded.Scroll?.ScrollDownNotches ?? 0;
+            _dbScrollUp   = Math.Max(loaded.Scroll?.ScrollUpNotches ?? 0, liveScrollUp);
+            _dbScrollDown = Math.Max(loaded.Scroll?.ScrollDownNotches ?? 0, liveScrollDown);
             ScrollUpNotches   = _dbScrollUp;
             ScrollDownNotches = _dbScrollDown;
         }
@@ -207,38 +220,46 @@ public class MouseViewModel : INotifyPropertyChanged
 
     // ── Always-on live handlers (accumulate session regardless of active tab) ──
 
-    private void OnButtonPressedAlways(int buttonCode)
+    private bool _isScrollUpActive, _isScrollDownActive;
+    private DateTime _scrollFlashUntil;
+    public bool IsScrollUpActive => _isScrollUpActive;
+    public bool IsScrollDownActive => _isScrollDownActive;
+    public bool IsWheelActive => MiddleButton.IsActive || _isScrollUpActive || _isScrollDownActive;
+
+    private void OnInputBatch(LiveInputBatch batch)
     {
-        // Accumulate session delta
-        lock (_sessionClicks)
-            _sessionClicks[buttonCode] = _sessionClicks.GetValueOrDefault(buttonCode) + 1;
-
-        // Update displayed count
-        var stat = FindButton(buttonCode);
-        if (stat != null) stat.Count++;
-
-        // Flash animation only when this tab is open
-        if (_isLiveActive)
+        foreach (var (code, count) in batch.MouseButtonCounts)
         {
-            stat?.DoActive();
-            _flashExpiry[buttonCode] = DateTime.Now.AddMilliseconds(180);
-            if (!_flashTimer.IsEnabled) _flashTimer.Start();
+            var stat = FindButton(code);
+            if (stat is not null) stat.SetCount(stat.Count + count, _isLiveActive);
+            if (_isLiveActive && batch.LiveButtons.Contains(code))
+            {
+                stat?.DoActive();
+                _flashExpiry[code] = DateTime.Now.AddMilliseconds(180);
+            }
         }
+
+        _sessionScrollUp += batch.ScrollUp;
+        _sessionScrollDown += batch.ScrollDown;
+        if (!_isLiveActive) return;
+        if (batch.ScrollUp != 0) ScrollUpNotches = _dbScrollUp + _sessionScrollUp;
+        if (batch.ScrollDown != 0) ScrollDownNotches = _dbScrollDown + _sessionScrollDown;
+        if (batch.LiveScrollUp || batch.LiveScrollDown)
+        {
+            _isScrollUpActive |= batch.LiveScrollUp;
+            _isScrollDownActive |= batch.LiveScrollDown;
+            _scrollFlashUntil = DateTime.Now.AddMilliseconds(180);
+            NotifyWheel();
+        }
+        if (_flashExpiry.Count > 0 || _isScrollUpActive || _isScrollDownActive)
+            if (!_flashTimer.IsEnabled) _flashTimer.Start();
     }
 
-    private void OnScrolledAlways(int notches)
+    private void NotifyWheel()
     {
-        if (notches > 0)
-        {
-            _sessionScrollUp  += notches;
-            ScrollUpNotches    = _dbScrollUp + _sessionScrollUp;
-        }
-        else
-        {
-            var abs = Math.Abs(notches);
-            _sessionScrollDown += abs;
-            ScrollDownNotches   = _dbScrollDown + _sessionScrollDown;
-        }
+        OnPropertyChanged(nameof(IsScrollUpActive));
+        OnPropertyChanged(nameof(IsScrollDownActive));
+        OnPropertyChanged(nameof(IsWheelActive));
     }
 
     private void OnFlashTick(object? sender, EventArgs e)
@@ -251,7 +272,12 @@ public class MouseViewModel : INotifyPropertyChanged
             var b = FindButton(code);
             if (b != null) b.IsActive = false;
         }
-        if (_flashExpiry.Count == 0) _flashTimer.Stop();
+        if (now >= _scrollFlashUntil && (_isScrollUpActive || _isScrollDownActive))
+        {
+            _isScrollUpActive = _isScrollDownActive = false;
+            NotifyWheel();
+        }
+        if (_flashExpiry.Count == 0 && !_isScrollUpActive && !_isScrollDownActive) _flashTimer.Stop();
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────

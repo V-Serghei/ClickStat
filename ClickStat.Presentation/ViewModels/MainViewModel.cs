@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -29,7 +29,7 @@ namespace ClickStat.Presentation.ViewModels
 
     public class MainViewModel : INotifyPropertyChanged
     {
-        // â”€â”€ Services â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Services ────────────────────────────────────────────────────────
         private readonly IInputMonitorService    _inputMonitorService;
         private readonly IMouseMonitorService    _mouseMonitorService;
         private readonly ISavingClick            _savingClickService;
@@ -46,7 +46,7 @@ namespace ClickStat.Presentation.ViewModels
         private InputTemplatePickerDialog? _templatePickerDialog;
         private bool _isSelectionCaptureInProgress;
 
-        // â”€â”€ ViewModels â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── ViewModels ──────────────────────────────────────────────────────
         public OverviewViewModel  OverviewVm  { get; }
         public KeyboardViewModel  KeyboardVm  { get; }
         public MouseViewModel     MouseVm     { get; }
@@ -60,7 +60,7 @@ namespace ClickStat.Presentation.ViewModels
         public LocalizationService Loc => LocalizationService.Instance;
         public ICommand SetUiLanguageCommand { get; } = new SetUiLanguageCommand();
 
-        // â”€â”€ Navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Navigation ──────────────────────────────────────────────────────
         public ObservableCollection<NavItem> NavItems { get; } = new()
         {
             new NavItem { Icon = "\U0001F4CA", LabelKey = "Nav.Overview", Page = AppPage.Overview },
@@ -103,7 +103,7 @@ namespace ClickStat.Presentation.ViewModels
             _                 => OverviewVm
         };
 
-        // â”€â”€ Startup â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Startup ─────────────────────────────────────────────────────────
         private bool _isInStartup;
         public bool IsInStartup
         {
@@ -121,7 +121,7 @@ namespace ClickStat.Presentation.ViewModels
         public ICommand RefreshCommand  { get; }
         public ICommand NavigateCommand { get; }
 
-        // â”€â”€ Constructor â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Constructor ─────────────────────────────────────────────────────
         public MainViewModel(
             IInputMonitorService    inputMonitorService,
             IMouseMonitorService    mouseMonitorService,
@@ -201,7 +201,7 @@ namespace ClickStat.Presentation.ViewModels
             UpdateLiveMode(_activePage);
         }
 
-        // â”€â”€ Navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Navigation ───────────────────────────────────────────────────────
 
         public void NavigateTo(AppPage page) => ActivePage = page;
 
@@ -234,16 +234,33 @@ namespace ClickStat.Presentation.ViewModels
             }
         }
 
+        private bool _isWindowVisible = true;
+
+        public void SetWindowVisible(bool visible)
+        {
+            if (_isWindowVisible == visible) return;
+            _isWindowVisible = visible;
+            _liveBus.SetUiActive(visible);
+            OverviewVm.IsLiveActive = visible && ActivePage == AppPage.Overview;
+            KeyboardVm.IsLiveActive = visible && ActivePage == AppPage.Keyboard;
+            MouseVm.IsLiveActive = visible && ActivePage == AppPage.Mouse;
+            AchievementsVm.IsActive = visible && ActivePage == AppPage.Achievements;
+            if (visible) UpdateLiveMode(ActivePage);
+        }
+
         private void UpdateLiveMode(AppPage page)
         {
             using var timing = ClickStat.Infrastructure.Diagnostics.PerformanceLog.Measure("navigation." + page);
-            OverviewVm.IsLiveActive = (page == AppPage.Overview);
-            KeyboardVm.IsLiveActive = (page == AppPage.Keyboard);
-            MouseVm.IsLiveActive    = (page == AppPage.Mouse);
+            OverviewVm.IsLiveActive = (_isWindowVisible && page == AppPage.Overview);
+            KeyboardVm.IsLiveActive = (_isWindowVisible && page == AppPage.Keyboard);
+            MouseVm.IsLiveActive    = (_isWindowVisible && page == AppPage.Mouse);
+            AchievementsVm.IsActive = _isWindowVisible && page == AppPage.Achievements;
             if (page != AppPage.Gamepads)
                 GamepadsVm.StopMonitoring();
 
-            // Flush buffer â†’ load fresh DB data. Order matters: flush first, then read.
+            if (!_isWindowVisible) return;
+
+            // Flush buffer → load fresh DB data. Order matters: flush first, then read.
             switch (page)
             {
                 case AppPage.Overview:
@@ -280,7 +297,7 @@ namespace ClickStat.Presentation.ViewModels
         {
             try
             {
-                await flush();
+                await Task.Run(flush);
                 await load();
             }
             catch (Exception ex)
@@ -295,7 +312,7 @@ namespace ClickStat.Presentation.ViewModels
             {
                 beginLoading();
                 await Task.Yield();
-                await flush();
+                await Task.Run(flush);
                 await load();
             }
             catch (Exception ex)
@@ -304,7 +321,7 @@ namespace ClickStat.Presentation.ViewModels
             }
         }
 
-        // â”€â”€ Keyboard events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Keyboard events ──────────────────────────────────────────────────
 
         private readonly HashSet<Keys> _heldModifiers = new();
 
@@ -506,7 +523,7 @@ namespace ClickStat.Presentation.ViewModels
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
 
-        // â”€â”€ Mouse events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Mouse events ─────────────────────────────────────────────────────
 
         private void OnMouseButtonPressed(MouseButtons button, int buttonCode)
         {
@@ -514,14 +531,15 @@ namespace ClickStat.Presentation.ViewModels
             _liveBus.PublishMouseButton(buttonCode);
             if (_mouseStatisticsService.IsRegistered(buttonCode))
             {
+                // Stored data names, not UI text: they match the defaults seeded by MouseDataProcessor.
                 var name = button switch
                 {
-                    MouseButtons.Left     => "Ð›ÐµÐ²Ð°Ñ ÐºÐ½Ð¾Ð¿ÐºÐ°",
-                    MouseButtons.Right    => "ÐŸÑ€Ð°Ð²Ð°Ñ ÐºÐ½Ð¾Ð¿ÐºÐ°",
-                    MouseButtons.Middle   => "ÐšÐ¾Ð»ÐµÑÐ¾ (ÐºÐ»Ð¸Ðº)",
-                    MouseButtons.XButton1 => "ÐšÐ½Ð¾Ð¿ÐºÐ° Ð½Ð°Ð·Ð°Ð´",
-                    MouseButtons.XButton2 => "ÐšÐ½Ð¾Ð¿ÐºÐ° Ð²Ð¿ÐµÑ€Ñ‘Ð´",
-                    _                     => $"ÐšÐ½Ð¾Ð¿ÐºÐ° {buttonCode}"
+                    MouseButtons.Left     => "Left button",
+                    MouseButtons.Right    => "Right button",
+                    MouseButtons.Middle   => "Middle button",
+                    MouseButtons.XButton1 => "Back button",
+                    MouseButtons.XButton2 => "Forward button",
+                    _                     => $"Button {buttonCode}"
                 };
                 _mouseStatisticsService.TrackButtonClick(buttonCode, name);
                 _mouseStatisticsService.TrackClickPosition();
@@ -535,21 +553,24 @@ namespace ClickStat.Presentation.ViewModels
             _mouseStatisticsService.TrackScroll(notches);
         }
 
-        // â”€â”€ Break reminder â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Break reminder ────────────────────────────────────────────────────
 
         private void OnBreakReminder(int minutes)
         {
             System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 System.Windows.MessageBox.Show(
-                    $"Ð¢Ñ‹ Ñ€Ð°Ð±Ð¾Ñ‚Ð°ÐµÑˆÑŒ {minutes} Ð¼Ð¸Ð½ÑƒÑ‚ Ð±ÐµÐ· Ð¿ÐµÑ€ÐµÑ€Ñ‹Ð²Ð°. Ð¡Ð´ÐµÐ»Ð°Ð¹ Ð¿Ð°ÑƒÐ·Ñƒ! ðŸ§˜",
-                    "ClickStat â€” ÐÐ°Ð¿Ð¾Ð¼Ð¸Ð½Ð°Ð½Ð¸Ðµ Ð¾ Ð¿ÐµÑ€ÐµÑ€Ñ‹Ð²Ðµ",
+                    string.Format(
+                        System.Globalization.CultureInfo.CurrentCulture,
+                        Loc["BreakReminder.Message"],
+                        minutes),
+                    Loc["BreakReminder.Title"],
                     System.Windows.MessageBoxButton.OK,
                     System.Windows.MessageBoxImage.Information);
             });
         }
 
-        // â”€â”€ Refresh â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── Refresh ───────────────────────────────────────────────────────────
 
         private async void ExecuteRefresh(object _)
         {
@@ -560,7 +581,7 @@ namespace ClickStat.Presentation.ViewModels
             await MouseVm.LoadDataAsync();
         }
 
-        // â”€â”€ INotifyPropertyChanged â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // ── INotifyPropertyChanged ────────────────────────────────────────────
         public event PropertyChangedEventHandler? PropertyChanged;
         protected virtual void OnPropertyChanged([CallerMemberName] string? p = null)
             => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(p));
