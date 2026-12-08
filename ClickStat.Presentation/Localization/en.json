@@ -1,4 +1,6 @@
 {
+  "Application.ExitError": "Could not complete shutdown. The application remains open and unsaved data remains in memory. Input collection may be paused. Resolve the problem and choose Exit again.\n\n{0}",
+  "Database.StartupError": "The database could not be prepared. Input collection has not started.\n\n{0}",
   "Language.Name": "English",
   "Language.Short": "EN",
   "App.Subtitle": "Input statistics",
@@ -126,6 +128,8 @@
   "Settings.BreakTitle": "Break reminder",
   "Settings.BreakHint": "Notify you when you work too long without stopping",
   "Settings.BreakCheckbox": "Enable reminders",
+  "BreakReminder.Title": "ClickStat — Break reminder",
+  "BreakReminder.Message": "You have been working for {0} minutes without a break. Take a pause! 🧘",
   "Settings.Interval": "Interval (minutes):",
   "Settings.MinutesShort": "min",
   "Settings.IntervalHint": "Recommended: every 45-60 minutes",

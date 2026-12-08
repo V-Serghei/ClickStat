@@ -18,17 +18,26 @@
                     <TextBlock Text="{Binding TotalCount}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}"/>
                 </StackPanel>
             </StackPanel>
-            <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Achievements.Refresh]}" Command="{Binding RefreshCommand}" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Achievements.Refresh]}" Command="{Binding RefreshCommand}" Style="{DynamicResource AccentButtonStyle}" VerticalAlignment="Center"/>
         </Grid>
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel>
-                <TextBlock Text="{Binding Error}" Foreground="#FF8080" Margin="0,0,0,12" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding Source={x:Static services:LocalizationService.Instance}, Path=[Common.LoadingData]}" Foreground="#AA70FF" Margin="0,0,0,12">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsLoading}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <ItemsControl ItemsSource="{Binding Items}">
+        <ListBox x:Name="AchievementList" Grid.Row="1" ItemsSource="{Binding Rows}"
+                 Background="Transparent" BorderThickness="0" Padding="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="True"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0">
+            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="Focusable" Value="False"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+                    <ContentPresenter/>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style></ListBox.ItemContainerStyle>
+            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemTemplate><DataTemplate>
+                <ItemsControl ItemsSource="{Binding Cards}">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
@@ -69,7 +78,25 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+            </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <!-- Keep the virtualized list in layout while the loading overlay is visible. -->
+        <Border Grid.Row="1" Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsLoading}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ProgressBar Width="180" Height="5" IsIndeterminate="True" Foreground="#AA70FF"/>
+                <TextBlock Text="{services:Loc Common.LoadingData}" Foreground="#A0A0C0"
+                           FontSize="16" Margin="0,12,0,0" HorizontalAlignment="Center"/>
             </StackPanel>
-        </ScrollViewer>
+        </Border>
     </Grid>
 </UserControl>

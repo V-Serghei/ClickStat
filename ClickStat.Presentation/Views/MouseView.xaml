@@ -131,7 +131,7 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Left button -->
-                            <Border Grid.Column="0" CornerRadius="75,0,0,0"
+                            <Border x:Name="LeftMouseSurface" Grid.Column="0" CornerRadius="75,0,0,0"
                                     ToolTip="{services:Loc Mouse.LeftButton}">
                                 <Border.Style>
                                     <Style TargetType="Border">
@@ -140,6 +140,9 @@
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter Property="Background" Value="#202040"/>
                                             </Trigger>
+                                            <DataTrigger Binding="{Binding LeftButton.IsActive}" Value="True">
+                                                <Setter Property="Background" Value="#AA70FF"/>
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
@@ -155,7 +158,7 @@
                             <Rectangle Grid.Column="1" Fill="{Binding Source={x:Static services:ThemeService.Instance}, Path=CardBorder}"/>
 
                             <!-- Right button -->
-                            <Border Grid.Column="2" CornerRadius="0,75,0,0"
+                            <Border x:Name="RightMouseSurface" Grid.Column="2" CornerRadius="0,75,0,0"
                                     ToolTip="{services:Loc Mouse.RightButton}">
                                 <Border.Style>
                                     <Style TargetType="Border">
@@ -164,6 +167,9 @@
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter Property="Background" Value="#202040"/>
                                             </Trigger>
+                                            <DataTrigger Binding="{Binding RightButton.IsActive}" Value="True">
+                                                <Setter Property="Background" Value="#AA70FF"/>
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
@@ -179,16 +185,39 @@
                         <!-- Body: scroll wheel + middle click -->
                         <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,12">
                             <!-- Scroll wheel -->
-                            <Border Width="26" Height="52" CornerRadius="13"
-                                    Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}"
+                            <Border x:Name="MouseWheelSurface" Width="26" Height="52" CornerRadius="13"
                                     BorderBrush="{Binding Source={x:Static services:ThemeService.Instance}, Path=CardBorder}"
                                     BorderThickness="1.5"
                                     ToolTip="{services:Loc Mouse.MiddleButton}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsWheelActive}" Value="True">
+                                                <Setter Property="Background" Value="#AA70FF"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
                                 <Grid>
-                                    <TextBlock Text="▲" HorizontalAlignment="Center" VerticalAlignment="Top"
-                                               Foreground="#6666BB" FontSize="8" Margin="0,4"/>
-                                    <TextBlock Text="▼" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                                               Foreground="#6666BB" FontSize="8" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="ScrollUpIndicator" Text="▲" HorizontalAlignment="Center" VerticalAlignment="Top"
+                                               FontSize="8" Margin="0,4">
+                                        <TextBlock.Style><Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#6666BB"/>
+                                            <Style.Triggers><DataTrigger Binding="{Binding IsScrollUpActive}" Value="True">
+                                                <Setter Property="Foreground" Value="White"/>
+                                            </DataTrigger></Style.Triggers>
+                                        </Style></TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock x:Name="ScrollDownIndicator" Text="▼" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                                               FontSize="8" Margin="0,0,0,4">
+                                        <TextBlock.Style><Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#6666BB"/>
+                                            <Style.Triggers><DataTrigger Binding="{Binding IsScrollDownActive}" Value="True">
+                                                <Setter Property="Foreground" Value="White"/>
+                                            </DataTrigger></Style.Triggers>
+                                        </Style></TextBlock.Style>
+                                    </TextBlock>
                                 </Grid>
                             </Border>
                             <!-- Middle click count -->
@@ -199,25 +228,43 @@
                 </Border>
 
                 <!-- XButton1 — left side -->
-                <Border Width="18" Height="36" CornerRadius="4,0,0,4"
-                        Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}"
+                <Border x:Name="BackMouseSurface" Width="18" Height="36" CornerRadius="4,0,0,4"
                         BorderBrush="{Binding Source={x:Static services:ThemeService.Instance}, Path=CardBorder}"
                         BorderThickness="1,1,0,1"
                         HorizontalAlignment="Left" VerticalAlignment="Top"
                         Margin="0,90,0,0"
                         ToolTip="{services:Loc Mouse.BackButton}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding BackButton.IsActive}" Value="True">
+                                    <Setter Property="Background" Value="#AA70FF"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <TextBlock Text="◄" Foreground="#6666AA" FontSize="8"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
 
                 <!-- XButton2 — left side (below back) -->
-                <Border Width="18" Height="36" CornerRadius="4,0,0,4"
-                        Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}"
+                <Border x:Name="ForwardMouseSurface" Width="18" Height="36" CornerRadius="4,0,0,4"
                         BorderBrush="{Binding Source={x:Static services:ThemeService.Instance}, Path=CardBorder}"
                         BorderThickness="1,1,0,1"
                         HorizontalAlignment="Left" VerticalAlignment="Top"
                         Margin="0,132,0,0"
                         ToolTip="{services:Loc Mouse.ForwardButton}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ForwardButton.IsActive}" Value="True">
+                                    <Setter Property="Background" Value="#AA70FF"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <TextBlock Text="►" Foreground="#6666AA" FontSize="8"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
@@ -234,11 +281,6 @@
                                     <DataTrigger Binding="{Binding LeftButton.IsActive}" Value="True">
                                         <Setter Property="BorderBrush" Value="#AA70FF"/>
                                         <Setter Property="BorderThickness" Value="1.5"/>
-                                        <Setter Property="Effect">
-                                            <Setter.Value>
-                                                <DropShadowEffect Color="#AA70FF" BlurRadius="12" ShadowDepth="0" Opacity="0.6"/>
-                                            </Setter.Value>
-                                        </Setter>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -261,7 +303,6 @@
                                     <DataTrigger Binding="{Binding RightButton.IsActive}" Value="True">
                                         <Setter Property="BorderBrush" Value="#AA70FF"/>
                                         <Setter Property="BorderThickness" Value="1.5"/>
-                                        <Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#AA70FF" BlurRadius="12" ShadowDepth="0" Opacity="0.6"/></Setter.Value></Setter>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -280,7 +321,6 @@
                                     <DataTrigger Binding="{Binding MiddleButton.IsActive}" Value="True">
                                         <Setter Property="BorderBrush" Value="#AA70FF"/>
                                         <Setter Property="BorderThickness" Value="1.5"/>
-                                        <Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#AA70FF" BlurRadius="12" ShadowDepth="0" Opacity="0.6"/></Setter.Value></Setter>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -299,7 +339,6 @@
                                     <DataTrigger Binding="{Binding BackButton.IsActive}" Value="True">
                                         <Setter Property="BorderBrush" Value="#AA70FF"/>
                                         <Setter Property="BorderThickness" Value="1.5"/>
-                                        <Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#AA70FF" BlurRadius="12" ShadowDepth="0" Opacity="0.6"/></Setter.Value></Setter>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -318,7 +357,6 @@
                                     <DataTrigger Binding="{Binding ForwardButton.IsActive}" Value="True">
                                         <Setter Property="BorderBrush" Value="#AA70FF"/>
                                         <Setter Property="BorderThickness" Value="1.5"/>
-                                        <Setter Property="Effect"><Setter.Value><DropShadowEffect Color="#AA70FF" BlurRadius="12" ShadowDepth="0" Opacity="0.6"/></Setter.Value></Setter>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -502,38 +540,59 @@
             </StackPanel>
         </ScrollViewer>
         </Grid>
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <ScrollViewer.Style><Style TargetType="ScrollViewer"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding ShowCursorHeatmap}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></ScrollViewer.Style>
-            <StackPanel>
-                <DockPanel Margin="0,0,0,12">
-                    <StackPanel DockPanel.Dock="Left">
+        <Grid Grid.Row="1">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowCursorHeatmap}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,12,0">
                         <TextBlock Text="{services:Loc Mouse.CursorHeatmapTitle}" FontSize="20" FontWeight="Bold" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=PrimaryText}"/>
-                        <TextBlock Text="{services:Loc Mouse.CursorHeatmapHint}" FontSize="12" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" Margin="0,4,0,0"/>
+                        <TextBlock Text="{services:Loc Mouse.CursorHeatmapHint}" TextWrapping="Wrap" FontSize="12" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" Margin="0,4,0,0"/>
                     </StackPanel>
-                    <Button DockPanel.Dock="Right" HorizontalAlignment="Right" Content="{services:Loc Achievements.Refresh}" Command="{Binding RefreshCursorHeatmapCommand}" Style="{StaticResource AddButtonStyle}"/>
-                </DockPanel>
-                <Border Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}" BorderBrush="{Binding Source={x:Static services:ThemeService.Instance}, Path=CardBorder}" BorderThickness="1" CornerRadius="10" Padding="16">
-                    <StackPanel>
+                    <Button Grid.Column="1" VerticalAlignment="Top" Content="{services:Loc Achievements.Refresh}" Command="{Binding RefreshCursorHeatmapCommand}" Style="{StaticResource AddButtonStyle}"/>
+                </Grid>
+                <Border Grid.Row="1" Background="{Binding Source={x:Static services:ThemeService.Instance}, Path=PanelBackground}" BorderBrush="{Binding Source={x:Static services:ThemeService.Instance}, Path=CardBorder}" BorderThickness="1" CornerRadius="10" Padding="16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <TextBlock Text="{Binding CursorHeatmapError}" Foreground="#FF8080" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                        <Image Source="{Binding CursorHeatmapImage}" Width="{Binding CursorHeatmapWidth}" Height="650" Stretch="Uniform" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                        <Image Grid.Row="1" Source="{Binding CursorHeatmapImage}" Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <WrapPanel Grid.Row="2" Margin="0,12,0,0">
                             <TextBlock Text="{services:Loc Mouse.CursorHeatmapSamples}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}"/>
                             <TextBlock Text="{Binding CursorSampleSeconds, StringFormat={}{0:N0}}" Foreground="#AA70FF" Margin="6,0,18,0"/>
                             <TextBlock Text="{services:Loc Mouse.CursorHeatmapVisits}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}"/>
                             <TextBlock Text="{Binding CursorMovementVisits, StringFormat={}{0:N0}}" Foreground="#AA70FF" Margin="6,0,18,0"/>
                             <TextBlock Text="{Binding CursorLayout}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                        </WrapPanel>
+                        <WrapPanel Grid.Row="3" VerticalAlignment="Center" Margin="0,10,0,0">
                             <TextBlock Text="{services:Loc Mouse.HeatLow}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" Margin="0,0,8,0"/>
                             <Border Width="34" Height="8" Background="#43388E"/>
                             <Border Width="34" Height="8" Background="#9242B2"/>
                             <Border Width="34" Height="8" Background="#EC5B65"/>
                             <Border Width="34" Height="8" Background="#FFCD58"/>
                             <TextBlock Text="{services:Loc Mouse.HeatHigh}" Foreground="{Binding Source={x:Static services:ThemeService.Instance}, Path=MutedText}" Margin="8,0,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
+                        </WrapPanel>
+                    </Grid>
                 </Border>
-            </StackPanel>
-        </ScrollViewer>
+        </Grid>
     </Grid>
 </UserControl>

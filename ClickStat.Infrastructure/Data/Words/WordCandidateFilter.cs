@@ -28,27 +28,12 @@ public static class WordCandidateFilter
 
             repeatCount = c == previousChar ? repeatCount + 1 : 1;
 
-            if (repeatCount > 2)
+            if (repeatCount >= 5)
                 return false;
 
             previousChar = c;
         }
         return true;
         
-    }
-    
-    public static bool IsPhraseCandidate(string? phrase)
-    {
-        if (string.IsNullOrWhiteSpace(phrase))
-        {
-            return false;
-        }
-        
-        var words = phrase.Split(
-            ' ',
-            StringSplitOptions.RemoveEmptyEntries);
-
-        return words.Length is 2 or 3 &&
-               words.All(IsWordCandidate);
     }
 }

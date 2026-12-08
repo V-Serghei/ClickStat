@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -81,8 +82,7 @@ public static class PerformanceLog
     {
         try
         {
-            string directory = Environment.GetEnvironmentVariable("CLICKSTAT_DIAGNOSTICS_DIR") ?? Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KeyClick", "diagnostics");
+            string directory = Environment.GetEnvironmentVariable("CLICKSTAT_DIAGNOSTICS_DIR") ?? AppPaths.CreateDefault().DiagnosticsDirectory;
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "operations.jsonl");
             await foreach (var line in Lines.Reader.ReadAllAsync())

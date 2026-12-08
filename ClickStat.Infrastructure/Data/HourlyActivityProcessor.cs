@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.EntityFrameworkCore;
@@ -17,17 +18,22 @@ public sealed class HourlyActivityProcessor : IDisposable
     private readonly string _dbPath;
     private readonly Timer  _timer;
     private readonly object _lock = new();
-    private readonly object _schemaGate = new();
+    private readonly object _slotsGate = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
     private readonly Dictionary<int, int> _buffer = new(); // Id → count delta
-    private bool _schemaReady;
+    private bool _slotsReady;
 
-    public HourlyActivityProcessor()
+    public HourlyActivityProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        _dbPath  = Path.Combine(docs, "KeyClick", "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _timer = new Timer(FlushIntervalSeconds * 1000) { AutoReset = true };
+        _dbPath = paths.DatabasePath;
+
+        _timer = new Timer(FlushIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _timer.Elapsed += async (_, _) => await Flush();
         _timer.Start();
     }
@@ -49,19 +55,10 @@ public sealed class HourlyActivityProcessor : IDisposable
 
     private void EnsureAllSlots(DataContext ctx)
     {
-        lock (_schemaGate)
+        lock (_slotsGate)
         {
-            if (_schemaReady)
+            if (_slotsReady)
                 return;
-
-            ctx.Database.EnsureCreated();
-            ctx.Database.ExecuteSqlRaw(@"
-                CREATE TABLE IF NOT EXISTS HourlyActivities (
-                    Id        INTEGER PRIMARY KEY,
-                    DayOfWeek INTEGER NOT NULL,
-                    Hour      INTEGER NOT NULL,
-                    Count     INTEGER NOT NULL DEFAULT 0
-                )");
 
             for (int d = 0; d < 7; d++)
             for (int h = 0; h < 24; h++)
@@ -72,18 +69,18 @@ public sealed class HourlyActivityProcessor : IDisposable
                     id, d, h);
             }
 
-            _schemaReady = true;
+            _slotsReady = true;
         }
     }
 
-    private async Task Flush()
+    private async Task Flush(bool throwOnFailure = false)
     {
         await _flushGate.WaitAsync();
-        try { await FlushCore(); }
+        try { await FlushCore(throwOnFailure); }
         finally { _flushGate.Release(); }
     }
 
-    private async Task FlushCore()
+    private async Task FlushCore(bool throwOnFailure)
     {
         Dictionary<int, int> snap;
         lock (_lock)
@@ -112,9 +109,12 @@ public sealed class HourlyActivityProcessor : IDisposable
             lock (_lock)
                 foreach (var (id, delta) in snap)
                     _buffer[id] = _buffer.GetValueOrDefault(id) + delta;
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
-    public async Task OnApplicationExitAsync() { _timer.Stop(); await Flush(); }
+    public async Task OnApplicationExitAsync() { _timer.Stop(); await Flush(throwOnFailure: true); }
     public void Dispose() { _timer.Stop(); _timer.Dispose(); }
 }
