@@ -95,7 +95,7 @@ function Invoke-Checks($runDir) {
         try { $path = $running.Path } catch { }
         if ($path -and $path.StartsWith($root.TrimEnd('\') + '\', 'OrdinalIgnoreCase') -and
             $path.IndexOf($release, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-            return New-Result 'BLOCKED' "ClickStat is running from bin\Release. Close it and try again. No commands were run." $runDir
+            return New-Result 'BLOCKED' "ClickStat is running from bin\Release, so the check was skipped. No commands were run." $runDir
         }
     }
 
