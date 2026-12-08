@@ -18,3 +18,6 @@ artifacts/
 *.user
 *.userosscache
 *.sln.docstates
+
+# Claude Code check logs
+.claude/check-results/
