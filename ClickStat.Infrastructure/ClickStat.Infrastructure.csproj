@@ -30,6 +30,9 @@
         <PrivateAssets>all</PrivateAssets>
         <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       </PackageReference>
+      <!-- Pins the native SQLite bundle above the version EF Core 9.0.7 pulls in (2.1.10):
+           SQLitePCLRaw.lib.e_sqlite3 <= 2.1.11 ships a SQLite build affected by CVE-2025-6965 (GHSA-2m69-gcr7-jv3q). -->
+      <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
       <!-- InjectedEvents 5.8.0 is the modern .NET-compatible version of MouseKeyHook -->
       <PackageReference Include="MouseKeyHook.InjectedEvents" Version="5.8.0" />
     </ItemGroup>
