@@ -1,252 +1,262 @@
-# ClickStat: план стабилизации и рефакторинга
+# ClickStat: stabilization and refactoring plan
 
-Дата обзора: 2026-11-04. Это актуальный маршрут; старые заметки на рабочем столе остаются историей решений.
+Review date: 2026-11-04. This is the current route; older notes on the desktop remain a history of decisions.
 
-## Состояние на 2026-12-08
+## State on 2026-12-08
 
-Тренажёр печати перенесён из ветки RDC-READ и доработан (коммит 9508a53): логика
-сессии выделена в TypingTrainingSession с TimeProvider, окно тренажёра открывает
-отдельная служба, результат сохраняется один раз и не путается с новой попыткой
-при нажатии «Старт» во время записи. Проверка 2026-12-08: сборка Release и 159
-тестов проходят. Ручная проверка окна тренажёра с обеих вкладок и замер CPU/RAM
-ещё не сделаны; уязвимый пакет SQLite не обновлён.
+- Typing trainer ported from the RDC-READ branch and finished (commit 9508a53): session logic lives in TypingTrainingSession with TimeProvider, a separate service opens the trainer window, the result is saved once and is not confused with a new attempt when Start is pressed during the save.
+- SQLite vulnerability closed: SQLitePCLRaw.bundle_e_sqlite3 is pinned to 2.1.14 (EF Core 9.0.7 pulled 2.1.10, CVE-2025-6965), commit 7d51673. `dotnet list package --vulnerable` finds nothing; no NU1903 during the build.
+- The plan was re-checked against the code: items proven by code and tests are ticked, partly done items have a dated note under their stage.
+- Check on 2026-12-08: Release build and 159 tests pass.
+- Not yet confirmed: manual check of the trainer window from both tabs, the app on the real database after the SQLite update, a repeated CPU/RAM measurement.
 
-## Состояние на 2026-11-12
+## State on 2026-11-12
 
-Завершён этап оптимизации UI ввода и достижений: события объединяются без
-искусственного ожидания первого нажатия, скрытые клавиатура/мышь не перерисовываются
-на каждое событие, исправлена подсветка модели мыши, достижения виртуализированы,
-карточки и кисти переиспользуются. 134 теста проходят. Реальный повторный замер
-CPU/RAM после изменений ещё нужен; готовность для 4 ГБ ОЗУ не объявляется.
-Подробности и сценарии: [PERFORMANCE_NOTES.md](PERFORMANCE_NOTES.md).
+Input UI and achievements optimization finished: events are batched without an artificial wait for the first press, the hidden keyboard/mouse tabs are not redrawn on every event, the mouse model highlight is fixed, achievements are virtualized, cards and brushes are reused. 134 tests passed. A real repeated CPU/RAM measurement after the changes is still needed; readiness for 4 GB RAM is not claimed. Details and scenarios: [PERFORMANCE_NOTES.md](PERFORMANCE_NOTES.md).
 
-## Цель
+## Goal
 
-Понятный код, сохранность статистики и предсказуемая фоновая работа. Каждое изменение имеет конкретный результат и проверки. Разбиение большого файла на несколько файлов само по себе не считается завершённым рефакторингом.
+Understandable code, safe statistics and predictable background work. Every change has a concrete result and checks. Splitting a large file into several files is not, by itself, a finished refactoring.
 
-Новые функции, облачная синхронизация, новые достижения и возврат анализа пар клавиш отложены до стабилизации существующего поведения.
+New features, cloud sync, new achievements and bringing back key-pair analysis are postponed until the existing behavior is stable.
 
-## Как работаем
+## How we work
 
-- Пользователь учится и пишет код. Ассистент сначала читает текущие файлы, затем даёт конкретные шаги и проверяет результат. Самостоятельные изменения исходников — по явной просьбе.
-- Комментарии и XML-документация в исходниках только на английском. Объяснения и этот план — на русском.
-- Не делать коммиты и не отправлять изменения без отдельного запроса. Ветки — `feature/...`; названия будущих веток ниже являются предложениями, а не командами их создавать.
-- Один законченный перенос ответственности за раз. Не смешивать переименование, изменение поведения и оптимизацию в одном большом изменении.
-- Перед переносом фиксируем нужное поведение тестом. После переноса запускаем относящиеся к нему проверки, а перед завершением ветки — сборку и весь набор.
-- Не вводим универсальный Repository<T>, отдельный UnitOfWork поверх DbContext, посредников и новые проекты без конкретной необходимости. Интерфейсы нужны на реальных границах: база, Windows API, время, уведомления.
-- Проверки работают с собственными временными данными. Личная база не используется для экспериментов и автотестов; её обновления — с резервной копией и явным разрешением.
-- Миграции генерирует разработчик и проверяет до применения. Приложение применяет только готовые миграции. Никакой автогенерации схемы из моделей при запуске.
+- The user is learning and writes the code. The assistant first reads the current files, then gives concrete steps and checks the result. The assistant changes sources on its own only when explicitly asked.
+- Code comments, XML documentation and this plan are in English. Explanations to the user may be in Russian.
+- No commits or pushes without a separate request. Branches are `feature/...`; branch names below are suggestions, not orders to create them.
+- One finished responsibility move at a time. Do not mix renaming, behavior change and optimization in one large change.
+- Before a move, pin the required behavior with a test. After the move, run the related checks; before finishing a branch, run the build and the whole suite.
+- No generic Repository<T>, no separate UnitOfWork over DbContext, no mediators and no new projects without a concrete need. Interfaces belong on real boundaries: database, Windows API, time, notifications.
+- Checks use their own temporary data. The personal database is never used for experiments or automated tests; updating it requires a backup and explicit permission.
+- The developer generates migrations and reviews them before use. The app applies only finished migrations. No schema generation from models at startup.
 
-## Уже сделано
+## Already done
 
-- Удалены автоматический сбор фраз и сбор пар клавиш. Старая WordPhrases пока сохраняется в существующей базе.
-- Для слов выделен IWordStatisticsRepository и SQLite-реализация: запись порции, чтение, удаление истории. Полное разделение WordProcessor ещё не завершено.
-- Мышиный low-level hook перенесён в отдельный поток с очередью сообщений Windows.
-- Уменьшены задержки доставки мышиных событий интерфейсу, добавлена диагностика задержек.
-- Теплокарта курсора масштабируется по доступному месту. Достижения загружаются с индикатором; карточки виртуализированы и переиспользуются (2026-11-12).
-- Добавлены EF-сущности и конфигурации ранее ручных таблиц, InitialSchema и RemoveLegacyKeyBigrams.
-- Рабочая база пользователя проверена, сохранена в резервной копии и подключена к истории миграций. KeyBigrams удалена миграцией, другие записи сохранены.
-- DatabaseInitializer применяет миграции до создания обработчиков и окна; делает проверенную backup-копию перед обновлением существующей управляемой базы. Старые CREATE/ALTER/EnsureCreated удалены из обработчиков.
-- CI собирает решение и запускает тесты для develop/release/master. Последний подтверждённый локальный прогон с теми же командами: 159 тестов (2026-12-08). Это не означает полного покрытия приложения.
+- Automatic phrase capture and key-pair capture removed. The old WordPhrases table is still kept in the existing database.
+- IWordStatisticsRepository and its SQLite implementation extracted for words: batch write, read, history deletion. WordProcessor is not fully split yet.
+- The low-level mouse hook runs on its own thread with a Windows message queue.
+- Delivery delays of mouse events to the UI reduced; latency diagnostics added.
+- The cursor heatmap scales to the available space. Achievements load with an indicator; cards are virtualized and reused (2026-11-12).
+- EF entities and configurations added for the formerly hand-made tables, InitialSchema and RemoveLegacyKeyBigrams.
+- The user's working database was checked, backed up and attached to the migration history. KeyBigrams was removed by a migration, other records were kept.
+- DatabaseInitializer applies migrations before processors and the window are created, and makes a verified backup before upgrading an existing managed database. Old CREATE/ALTER/EnsureCreated calls were removed from processors.
+- CI builds the solution and runs the tests for develop/release/master. Last confirmed local run with the same commands: 159 tests (2026-12-08). This does not mean full coverage of the app.
 
-## Что подтвердил обзор кода
+## Findings of the code review (2026-11-04)
 
-| Место | Проблема | Последствие |
+| Place | Problem | Consequence |
 |---|---|---|
-| App.Application_Exit | Цепочка синхронных Wait(), выборочная остановка; контейнер не освобождается централизованно | Нет единой гарантии завершения очередей, таймеров и сохранений |
-| MainViewModel, около 588 строк | Навигация, события ввода, сохранение, состояние модификаторов, окна и уведомления | Представление управляет фоновым сбором и трудно тестируется |
-| SavingClickService / GetDataClickService | Сами создают обработчики через new | Скрытые зависимости, сложнее заменить пути и управлять жизненным циклом |
-| Core.csproj | Core зависит от Infrastructure; интерфейсы также используют типы Windows Forms | Название Core не соответствует независимому ядру |
-| WordProcessor, около 409 строк | Ввод, язык, фильтры, настройки, таймер, буфер и часть прямых обращений к EF | Репозиторий выделен частично |
-| InputMonitorService | Hook, Raw Input, polling, подавление дублей и неограниченный Channel<Action> в одном классе; очередь не имеет явного завершения | Сложно проверять точность подсчёта, отставание и остановку |
-| KeyboardMonitor | Hook создаётся в конструкторе; поток создания связан с UI | Возможная связь задержек клавиатуры с работой интерфейса; требует проверки |
-| MouseDataProcessor, около 490 строк | Клики, прокрутка, расстояние, две теплокарты, выборка позиции, буферы, SQLite | Слишком много причин менять один класс |
-| MouseViewModel.LoadDataAsync | После фонового чтения обнуляет сессионные дельты | Возможна потеря отображаемых событий, поступивших во время загрузки; нужен воспроизводящий тест |
-| AchievementService | SQL, каталог целей, расчёт прогресса, сохранение разблокировок, таймер и tray-уведомления | Правила достижений зависят от UI и реальной базы |
-| AchievementsView.xaml | ItemsControl + обычный WrapPanel создают все карточки | Порционное добавление смягчает задержку, но не ограничивает число визуальных элементов |
-| GamepadMonitorService, около 967 строк | Два API устройств, поиск/опрос, нормализация, снимки, подсчёт и SQL | Самый крупный смешанный модуль |
-| TypingTrainerViewModel, около 502 строк | Правила сессии, время, статистика, UI и сохранение | Сложно проверить расчёты без WPF |
-| KeyboardViewModel и WordProcessor | Дублирование ResolveChar/ToUnicodeEx | Исправления ввода приходится согласовывать в нескольких местах |
-| ViewModels | Постоянные подписки на live-события, часть обновлений продолжается вне активной вкладки | Нужно отделить фоновый учёт от обновлений скрытого UI |
-| DataContext.ConfigureDatabaseOnce | Открывает соединение в конструкторе; путь отмечается настроенным до успешного выполнения | Побочные эффекты создания контекста и ненадёжный повтор после сбоя |
-| AppUsageProcessor | Проверка активного процесса и MainModule находится на пути обработки событий | Возможные задержки очереди; переносить только с сохранением правильной атрибуции события |
-| Пакеты | Сборка сообщает NU1903 для SQLitePCLRaw.lib.e_sqlite3; есть preview/RC-зависимости | Требуется отдельное проверенное обновление перед релизом |
+| App.Application_Exit | Chain of synchronous Wait(), selective shutdown; the container is not disposed centrally | No single guarantee that queues, timers and saves finish |
+| MainViewModel, about 588 lines | Navigation, input events, saving, modifier state, windows and notifications | The view drives background collection and is hard to test |
+| SavingClickService / GetDataClickService | Create processors with new | Hidden dependencies, paths and lifetime are harder to control |
+| Core.csproj | Core depends on Infrastructure; interfaces also use Windows Forms types | The name Core does not match an independent core |
+| WordProcessor, about 409 lines | Input, language, filters, settings, timer, buffer and some direct EF access | The repository is only partly extracted |
+| InputMonitorService | Hook, Raw Input, polling, duplicate suppression and an unbounded Channel<Action> in one class; the queue has no explicit completion | Hard to verify counting accuracy, lag and shutdown |
+| KeyboardMonitor | The hook is created in the constructor; the creating thread is tied to the UI | Keyboard delays may be linked to UI work; needs checking |
+| MouseDataProcessor, about 490 lines | Clicks, scroll, distance, two heatmaps, position sampling, buffers, SQLite | Too many reasons to change one class |
+| MouseViewModel.LoadDataAsync | Resets session deltas after the background read | Displayed events that arrive during the load may be lost; needs a reproducing test |
+| AchievementService | SQL, goal catalog, progress calculation, saving unlocks, timer and tray notifications | Achievement rules depend on the UI and the real database |
+| AchievementsView.xaml | ItemsControl + plain WrapPanel create all cards | Batched adding softens the delay but does not limit the number of visuals |
+| GamepadMonitorService, about 967 lines | Two device APIs, discovery/polling, normalization, snapshots, counting and SQL | The largest mixed module |
+| TypingTrainerViewModel, about 502 lines | Session rules, time, statistics, UI and saving | Calculations are hard to test without WPF |
+| KeyboardViewModel and WordProcessor | Duplicated ResolveChar/ToUnicodeEx | Input fixes have to be kept in sync in several places |
+| ViewModels | Permanent subscriptions to live events; some updates continue outside the active tab | Background counting must be separated from hidden UI updates |
+| DataContext.ConfigureDatabaseOnce | Opens a connection in the constructor; the path is marked configured before success | Side effects when creating a context and unreliable retry after a failure |
+| AppUsageProcessor | Active process and MainModule lookup sit on the event handling path | Possible queue delays; move only while keeping correct event attribution |
+| Packages | The build reported NU1903 for SQLitePCLRaw.lib.e_sqlite3; there are preview/RC dependencies | A separate, verified update was needed before release (SQLite fixed 2026-12-08) |
 
-Размеры файлов приведены для ориентира, а не как норматив. Возможные гонки и задержки выше не объявляются доказанными без теста или измерений.
+This table is a snapshot of the 2026-11-04 review; line counts are a guide, not a norm. Possible races and delays above are not claimed as proven without a test or a measurement.
 
-## Этап 0. Зафиксировать рабочую точку
+## Stage 0. Pin a working baseline
 
-- [ ] Вручную запустить свежую Release-сборку: открыть основные вкладки, проверить ввод, выход через трей и повторный запуск.
-- [ ] Проверить, что удалённая KeyBigrams не создаётся снова, история миграций сохраняется, при отсутствии новых миграций не появляется backup при каждом запуске.
-- [ ] Зафиксировать текущие CPU/память/задержки по одинаковым сценариям, описанным ниже.
-- [ ] Обновить известную уязвимую зависимость SQLite отдельным изменением: определить цепочку пакетов, проверить совместимость и результат аудита. Не обновлять одновременно все пакеты.
-- [ ] Уточнить статус legacy-перехода в README: база пользователя уже принята, произвольные старые базы других пользователей пока корректно отклоняются.
-- [ ] При решении пользователя сделать контрольный коммит. Не включать базы, логи, резервные копии и персональные IDE-настройки.
+- [ ] Manually run a fresh Release build: open the main tabs, check input, exit through the tray and start again.
+- [ ] Check that the removed KeyBigrams is not created again, the migration history is kept, and no backup appears on every start when there are no new migrations.
+- [ ] Record current CPU/memory/latency for the same scenarios described below.
+- [x] Update the known vulnerable SQLite dependency as a separate change: find the package chain, check compatibility and the audit result. Do not update all packages at once.
+- [ ] Clarify the legacy migration status in the README: the user's database is already accepted; arbitrary old databases of other users are still correctly rejected.
+- [ ] At the user's decision, make a checkpoint commit. Do not include databases, logs, backups or personal IDE settings.
 
-Готово, когда есть воспроизводимая рабочая точка, текущие измерения и список известных ограничений. Старое WordPhrases не удалять попутно.
+Done when there is a reproducible working baseline, current measurements and a list of known limitations. Do not remove the old WordPhrases along the way.
 
-## Этап 1. Пути, зависимости, запуск и завершение
+## Stage 1. Paths, dependencies, startup and shutdown
 
-Первая небольшая задача для продолжения: единый AppPaths и передача путей через конструкторы. Сначала перенести только WordProcessor, затем остальные обработчики по одному.
+- [x] Introduce one paths object: database, settings, backup, diagnostics, export. Defaults keep the existing file locations.
+- [x] Remove repeated MyDocuments/KeyClick from classes; do not change file locations together with the refactoring.
+- [x] SavingClickService and GetDataClickService receive processors through the constructor; registration of concrete instances lives in App.
+- [ ] Move DI registration out of App.xaml.cs into separate registration methods/classes.
+- [ ] Introduce ApplicationLifecycle: explicit StartAsync and a matching StopAsync. Constructors do not install hooks and do not start timers or background loops.
+- [ ] Shutdown order: stop accepting new events, complete queues, stop periodic work, save buffers, release subscriptions/hooks/timers and the container.
+- [x] Remove blocking Wait() from the normal exit path. Handle a repeated exit request and a partially finished startup.
+- [ ] Handle two instances started for the same database before hooks are installed; the EF migration lock does not prevent double counting.
+- [ ] Separate the diagnostics enable policy from the App constructor; the tool must stay available for investigations, and its load must be measured.
 
-- [ ] Ввести один объект путей: база, настройки, backup, диагностика, экспорт. Значения по умолчанию сохраняют существующее расположение файлов.
-- [ ] Убрать повторяющиеся MyDocuments/KeyClick из классов; не менять файловое расположение одновременно с рефакторингом.
-- [x] SavingClickService и GetDataClickService получают обработчики через конструктор; регистрация конкретных экземпляров находится в App.
-- [ ] Вынести регистрацию DI из App.xaml.cs в отдельные методы/классы регистрации.
-- [ ] Ввести ApplicationLifecycle: явный StartAsync и согласованный StopAsync. Конструкторы не устанавливают hooks и не запускают таймеры/фоновые циклы.
-- [ ] Порядок остановки: прекратить приём новых событий, завершить очереди, остановить периодическую работу, сохранить буферы, освободить подписки/hooks/таймеры и контейнер.
-- [x] Убрать блокирующие Wait() из обычного пути выхода. Обработать повторный запрос выхода и частично завершившийся запуск.
-- [ ] Решить одновременный запуск двух экземпляров для одной базы до установки hooks; EF-lock миграций не защищает от двойного сбора статистики.
-- [ ] Отделить политику включения диагностики от конструктора App; инструмент должен оставаться доступным для расследования, его нагрузку измерять.
+Paths state (2026-11-04): keyboard, mouse, activity, apps, words, templates, training, gamepad and achievement processors receive AppPaths through the constructor. SettingsViewModel also receives paths through DI. PerformanceLog uses AppPaths for the default directory and keeps CLICKSTAT_DIAGNOSTICS_DIR. When App starts the external monitor, it passes the directory through that variable. The independent ClickStat.Diagnostics keeps its own fallback for a standalone run without the variable. Existing file locations did not change.
 
-Состояние переноса путей (2026-11-04): обработчики клавиатуры, мыши, активности, приложений, слов, шаблонов, тренировок, геймпадов и достижений получают AppPaths через конструктор. SettingsViewModel также получает пути через DI. Тема и локализация пока остаются статическими singleton и берут значения из AppPaths.CreateDefault(); перевод их жизненного цикла в DI ещё впереди. PerformanceLog использует AppPaths для стандартного каталога, сохраняя CLICKSTAT_DIAGNOSTICS_DIR. При запуске внешнего монитора App передаёт каталог через эту переменную. Независимый ClickStat.Diagnostics сохраняет собственный fallback для отдельного запуска без переменной окружения. Расположение существующих файлов не менялось.
+Paths state (2026-12-08): the default data directory is defined only in AppPaths.CreateDefault() and in the independent ClickStat.Diagnostics. The app has no export feature now, so no export path is needed. Theme and localization are still static singletons built on AppPaths.CreateDefault(); moving their lifetime into DI is still ahead.
 
-Проверки: запуск/остановка/повторный запуск; отказ миграции не создаёт обработчики; после остановки новые события не принимаются; ранее принятые события сохраняются; нет зависшего фонового потребителя. Каждый тест явно задаёт временные пути.
+Shutdown state (2026-11-05): ShutdownCoordinator completes the keyboard and mouse queues and stops gamepads before the final write. All six statistics sources report a final save failure after restoring their buffer. The coordinator tries to save the other sources and on a repeated exit retries only the unfinished steps. A failure keeps the app open; a successful shutdown disposes the DI container and the tray icon. Checks run on temporary databases, including forced SQLite errors and a repeated write without doubled counters.
 
-Готово, когда владельцы ресурсов известны, все ресурсы освобождаются одним путём, а рабочие объекты создаются через явные зависимости.
+Lifecycle state (2026-12-08): DI registration is still in App.ConfigureServices; App's constructor still starts the diagnostics monitor; timers of several processors (for example MouseDataProcessor, AchievementService) still start in constructors; there is no single-instance guard.
 
-Состояние завершения (2026-11-05): ShutdownCoordinator завершает очереди клавиатуры и мыши и останавливает геймпады до финальной записи. Все шесть источников статистики сообщают об ошибке финального сохранения после восстановления буфера. Координатор пытается сохранить остальные источники и при повторном выходе повторяет только незавершённые шаги. Ошибка оставляет приложение открытым; успешное завершение освобождает ресурсы DI-контейнера и значок трея. Таймеры ряда обработчиков всё ещё запускаются из конструкторов — этап жизненного цикла не завершён целиком. Проверки выполняются на временных базах, включая принудительные ошибки SQLite и повторную запись без удвоения счётчиков.
+Checks: start/stop/restart; a failed migration does not create processors; no new events are accepted after stop; previously accepted events are saved; no hanging background consumer. Every test sets temporary paths explicitly.
 
-## Этап 2. Доделать модуль слов
+Done when resource owners are known, all resources are released through one path, and working objects are created through explicit dependencies.
 
-Обновление (2026-11-04): удалён EnglishDictionary и признак IsKnown; добавлена миграция RemoveWordRecognitionFlag, которая сохраняет слова, счётчики и даты. Языковые стоп-слова находятся в отдельных word-exclusions/ru.json и en.json. Допускаются до четырёх одинаковых букв подряд; пять и больше отсекаются. Порог отображения остаётся 6. Проверки покрывают настоящие JSON-файлы, пропуск стоп-слов при записи, скрытие старых записей и сохранность данных при миграции.
+## Stage 2. Finish the words module
 
-- [x] Убрать из WordProcessor оставшиеся прямые обращения к EF при анализе истории. Подготовка таблиц туда не возвращается.
-- [ ] Разделить восстановление текста из клавиш, приём готового CapturedWord, фильтрацию, накопление и чтение статистики.
-- [x] Вынести WordCounterBuffer с операциями добавления, получения порции и возврата после неудачной записи. Чётко определить поведение при отключении сбора во время сохранения.
-- [x] Настройки сбора и их сохранение выделить из WordProcessor в службу настроек; убрать файловую запись из обработки слова.
-- [ ] Общую Windows-логику определения символа вынести из WordProcessor и KeyboardViewModel в один адаптер, не меняя правила раскладки, Shift/CapsLock/dead keys.
-- [ ] Сохранить порог 6, исключения по языкам и составной ключ слова. Не вводить распознавание языка по слову вместо раскладки.
-- [ ] В тестах разделить проверки чистой логики буфера и проверки настоящего SQLite. Тестовый репозиторий не доказывает корректность SQL.
+Update (2026-11-04): EnglishDictionary and the IsKnown flag were removed; the RemoveWordRecognitionFlag migration keeps words, counts and dates. Language stop words live in separate word-exclusions/ru.json and en.json. Up to four identical letters in a row are allowed; five or more are cut off. The display threshold stays at 6. Checks cover the real JSON files, skipping stop words when writing, hiding old records and keeping data during the migration.
 
-Проверки: все существующие тесты, сбой записи с новыми событиями в буфере, отключение во время сохранения, исключённые слова, предел длины, разные раскладки и сохранение языков. Чистые тесты счётчика не создают WPF и базу.
+- [x] Remove the remaining direct EF access from WordProcessor in history analysis. Table preparation does not come back there.
+- [ ] Separate rebuilding text from keys, accepting a ready CapturedWord, filtering, accumulation and reading statistics.
+- [x] Extract WordCounterBuffer with add, take-batch and return-after-failed-write operations. Define behavior when capture is disabled during a save.
+- [x] Move capture settings and their saving out of WordProcessor into a settings service; no file writes while processing a word.
+- [ ] Move the shared Windows character-resolution logic from WordProcessor and KeyboardViewModel into one adapter, without changing layout, Shift/CapsLock/dead-key rules.
+- [x] Keep the threshold of 6, per-language exclusions and the composite word key. Do not replace the layout with per-word language detection.
+- [ ] In tests, separate pure buffer logic checks from real SQLite checks. A test repository does not prove the SQL is correct.
 
-Готово, когда WordProcessor координирует понятные операции, а правила подсчёта проверяются без Windows API и SQL.
+State (2026-12-08): KeyTextResolver in Presentation is used by KeyboardViewModel and TypingTrainerViewModel, but WordProcessor (Infrastructure) keeps its own ResolveChar/ToUnicodeEx, and KeyboardViewModel still contains an old private copy. The threshold of 6 and separate rows per language are covered by WordProcessorPersistenceTests. WordCounterBufferTests are pure, but WordProcessorPersistenceTests still mixes fake-repository tests with real SQLite tests.
 
-## Этап 3. Исправить границы проектов на примере слов
+Checks: all existing tests, a write failure with new events in the buffer, disabling during a save, excluded words, the length limit, different layouts and keeping languages. Pure counter tests create neither WPF nor a database.
 
-- [ ] Перенести независимые контракты/модели слов в Core. EF-сущности остаются в Infrastructure; UI-модели — в Presentation.
-- [ ] Перенести службы, реализующие Windows API и SQLite, из Core в Infrastructure. В Core не должно остаться зависимости от Infrastructure.
-- [ ] Типы Keys/MouseButtons из Windows Forms на границе ядра заменить собственными типами событий, только там, где ядру действительно нужна такая информация.
-- [ ] Собрать направление зависимостей: Infrastructure -> Core; Presentation -> Core; App связывает Presentation и Infrastructure.
-- [ ] Прямые зависимости ViewModel от конкретных процессоров устранять по мере переноса модулей, а не заменять все сразу.
-- [ ] Не создавать новый проект ради папки. Существующих Core/Infrastructure/Presentation/App достаточно.
-- [ ] Перенос существующих EF-сущностей Model -> Entities делать отдельно; проверить model snapshot и отсутствие непреднамеренных DropTable/CreateTable.
+Done when WordProcessor coordinates clear operations and the counting rules are checked without the Windows API and SQL.
 
-Готово, когда модуль слов можно тестировать через Core без подключения реализации SQLite/Windows. Остальные модули переносить той же схемой постепенно.
+## Stage 3. Fix project boundaries, starting with words
 
-## Этап 4. Ввод, очереди и MainViewModel
+- [ ] Move independent word contracts/models into Core. EF entities stay in Infrastructure; UI models in Presentation.
+- [ ] Move services that implement the Windows API and SQLite from Core to Infrastructure. Core must not depend on Infrastructure.
+- [ ] Replace Windows Forms Keys/MouseButtons at the core boundary with own event types, only where the core really needs that information.
+- [ ] Set the dependency direction: Infrastructure -> Core; Presentation -> Core; App wires Presentation and Infrastructure.
+- [ ] Remove direct ViewModel dependencies on concrete processors as modules move, not all at once.
+- [ ] Do not create a new project just for a folder. The existing Core/Infrastructure/Presentation/App are enough.
+- [ ] Move the existing EF entities Model -> Entities separately; check the model snapshot and that there is no unintended DropTable/CreateTable.
 
-- [ ] Зафиксировать тестами имеющуюся политику удержания клавиши, дублей из Hook/Raw Input/polling, KeyUp без KeyDown и модификаторов. Поведение RDP не менять вслепую.
-- [ ] Выделить KeyboardEventDeduplicator из InputMonitorService с управляемым временем.
-- [ ] Проверить поток установки клавиатурного hook; при подтверждении связи с UI использовать отдельный message loop, сохранив Raw Input и подавление дублей.
-- [ ] Заменить Channel<Action> типизированными событиями; добавить метрики длины/возраста очереди, завершение и политику перегрузки. Нельзя просто отбрасывать события с помощью DropOldest.
-- [ ] Вынести подписки и маршрутизацию ввода из MainViewModel в InputStatisticsCoordinator. MainViewModel оставляет навигацию и состояние оболочки окна.
-- [ ] Вынести работу с окнами/диалогами из ViewModel в отдельную UI-службу там, где это мешает тестам.
-- [ ] Вынести разрешение активного приложения из горячего обработчика; сохранить привязку к приложению в момент события, а не к приложению, активному после обработки очереди.
-- [ ] Фоновая статистика продолжает считаться; скрытые вкладки не получают обновление визуальных коллекций на каждый ввод. При открытии — согласованный снимок плюс новые события.
+State (2026-12-08): ClickStat.Core still references ClickStat.Infrastructure; Core interfaces and services still use Windows Forms Keys/MouseButtons. Entities are split between Data/Entities (newer tables) and Data/Model (older tables). TypingTrainerViewModel now depends on the ITypingTrainingResultStore interface instead of the concrete processor.
 
-Проверки: дубли/удержание/модификаторы, порядок событий, остановка очереди, отставание потребителя, переключение активного приложения, UI занят тяжёлой вкладкой. Сначала детерминированные тесты логики, затем отдельная ручная проверка Windows/RDP.
+Done when the words module can be tested through Core without the SQLite/Windows implementation. Move the other modules the same way, step by step.
 
-Готово, когда MainViewModel не является обработчиком глобального ввода, очереди наблюдаемы, а фоновые счётчики не зависят от открытой вкладки.
+## Stage 4. Input, queues and MainViewModel
 
-## Этап 5. Мышь и теплокарта
+- [ ] Pin with tests the current policy for key hold, duplicates from Hook/Raw Input/polling, KeyUp without KeyDown and modifiers. Do not change RDP behavior blindly.
+- [ ] Extract KeyboardEventDeduplicator from InputMonitorService with controllable time.
+- [ ] Check the thread that installs the keyboard hook; if a link to the UI is confirmed, use a separate message loop while keeping Raw Input and duplicate suppression.
+- [ ] Replace Channel<Action> with typed events; add queue length/age metrics, completion and an overload policy. Do not simply drop events with DropOldest.
+- [ ] Move input subscriptions and routing out of MainViewModel into InputStatisticsCoordinator. MainViewModel keeps navigation and window shell state.
+- [ ] Move window/dialog handling out of ViewModels into a separate UI service where it blocks tests.
+- [ ] Move active-app resolution out of the hot handler; keep the app attribution at the moment of the event, not the app active after the queue is processed.
+- [x] Background statistics keep counting; hidden tabs do not get visual collection updates on every input. On opening: a consistent snapshot plus new events.
 
-- [ ] Из MouseDataProcessor выделить накопление кнопок/прокрутки/расстояния, выборку позиции, агрегацию теплокарты и MouseStatisticsRepository. Не создавать отдельный таймер каждому маленькому классу.
-- [ ] Описать значение Seconds/Visits, систему координат, единицы расстояния, работу с несколькими мониторами и отрицательными координатами.
-- [ ] Проверить возможную гонку baseline и live-событий в MouseViewModel.LoadDataAsync; реализовать снимки с границей событий или согласованными дельтами.
-- [ ] Отделить выборку позиции от визуализации. Скрытая карта не перерисовывается; разрешение исходных данных и размер картинки на экране не смешиваются.
-- [ ] Рендер строится вне UI по неизменяемому снимку; в UI передаётся готовый безопасный результат.
+State (2026-12-08): hidden tabs and the hidden window keep counts without per-event UI updates (LiveInputBatchTests, LiveFeedbackViewModelTests). The typing trainer window is opened through ITypingTrainerWindowService; MainViewModel, MouseViewModel and AchievementsViewModel still open dialogs and windows directly. InputMonitorService still uses an unbounded Channel<Action>; AppUsageProcessor still resolves the foreground process and MainModule on the handling path.
 
-Проверки: сумма кликов/прокрутки до и после обновления вкладки, события во время загрузки, крайние координаты, несколько экранов/DPI, отсутствие движения, сбой записи, остановка с буфером. Эталонные небольшие данные для проверки агрегации; визуальные проверки масштабирования отдельно.
+Checks: duplicates/hold/modifiers, event order, queue stop, consumer lag, active app switch, UI busy with a heavy tab. First deterministic logic tests, then a separate manual Windows/RDP check.
 
-Готово, когда обновление страницы не теряет live-дельты и теплокарта имеет понятную, проверяемую математику.
+Done when MainViewModel is not a global input handler, queues are observable, and background counters do not depend on the open tab.
 
-## Этап 6. Достижения
+## Stage 5. Mouse and heatmap
 
-- [ ] AchievementCatalog: определения целей и ссылки на локализацию; без SQL, таймеров и окон.
-- [ ] AchievementEvaluator: расчёт прогресса по снимку статистики; управляемое время для дней/серий/challenge.
-- [ ] AchievementRepository: чтение нужных агрегатов и сохранение разблокировок.
-- [ ] AchievementTracker: расписание проверки, защита от повторного запуска и уведомление только о новых достижениях.
-- [ ] Уведомления и открытие окон остаются в Presentation через явный контракт.
-- [ ] Проверить запросы: не перечитывать одну статистику многократно без причины, добавлять индексы только под измеренные запросы.
-- [ ] Заменить создание всех карточек на ограниченную визуализацию видимой области: выбрать виртуализацию строк сетки или пагинацию по измерениям и удобству. Не считать Task.Yield полноценной виртуализацией.
+- [ ] Split MouseDataProcessor into button/scroll/distance accumulation, position sampling, heatmap aggregation and MouseStatisticsRepository. Do not give every small class its own timer.
+- [ ] Document the meaning of Seconds/Visits, the coordinate system, distance units, multiple monitors and negative coordinates.
+- [x] Check the possible race between the baseline and live events in MouseViewModel.LoadDataAsync; implement snapshots with an event boundary or consistent deltas.
+- [x] Separate position sampling from visualization. A hidden map is not redrawn; source data resolution and on-screen image size are not mixed.
+- [x] The render is built off the UI thread from an immutable snapshot; the UI receives a ready, safe result.
 
-Проверки: ниже/на/выше порога; награда один раз; повторная загрузка без уведомлений; смена языка без повторной выдачи; серия дней; переход суток; challenge с базовым значением; открытие нужного достижения из уведомления.
+State (2026-12-08): LoadDataAsync merges the database snapshot with live counts so the display never rolls back (test MouseReload_DoesNotRollBackEventsDeliveredDuringTheRead). The cursor heatmap is loaded only when it is shown and rendered by CursorHeatmapRenderer in Task.Run into a frozen bitmap, capped at 1920 px independently of the on-screen width. MouseDataProcessor is still one class of about 505 lines with its own save and sampling timers started in the constructor.
 
-Готово, когда правила проверяются без WPF/SQLite и открытие вкладки не требует создания всего каталога карточек.
+Checks: click/scroll totals before and after a tab refresh, events during the load, edge coordinates, several screens/DPI, no movement, a write failure, stopping with a buffer. Small reference data for aggregation checks; visual scaling checks separately.
 
-## Этап 7. Геймпады
+Done when a page refresh does not lose live deltas and the heatmap has clear, testable math.
 
-- [ ] Адаптеры XInput и WinMM выделить из GamepadMonitorService.
-- [ ] Обнаружение устройств, подавление зеркал и определение типа отделить от подсчёта.
-- [ ] Нормализацию осей, dead zone и определение значимого изменения сделать чистыми функциями.
-- [ ] GamepadStatisticsAccumulator и GamepadStatisticsRepository разделить; снимки устройств передавать интерфейсу отдельно от записи.
-- [ ] Сохранить существующее поведение активной/скрытой вкладки; изменение режима фонового сбора согласовывается отдельно.
+## Stage 6. Achievements
 
-Проверки: XInput/WinMM-адаптеры на подставных снимках, зеркальные устройства, подключение/отключение, dead zone, удержание кнопок, повторное открытие вкладки, сохранение на остановке. Проверка настоящего устройства остаётся ручной.
+- [ ] AchievementCatalog: goal definitions and localization references; no SQL, timers or windows.
+- [ ] AchievementEvaluator: progress calculation from a statistics snapshot; controllable time for days/streaks/challenges.
+- [ ] AchievementRepository: reading the needed aggregates and saving unlocks.
+- [ ] AchievementTracker: check schedule, protection against re-entry, and notifications only for new achievements.
+- [ ] Notifications and opening windows stay in Presentation behind an explicit contract.
+- [ ] Check queries: do not reread the same statistics many times without reason; add indexes only for measured queries.
+- [x] Replace creating all cards with limited rendering of the visible area: choose grid row virtualization or paging by measurements and convenience. Do not treat Task.Yield as real virtualization.
 
-Готово, когда API устройства можно заменить тестовым источником и правила подсчёта не требуют физического геймпада.
+State (2026-12-08): AchievementsView uses a virtualizing ListBox with recycled rows (test VirtualizedView_CreatesOnlyVisibleRows); concurrent loads share one query. AchievementService (about 293 lines) still holds the catalog, SQL, progress calculation, unlock saving, a DispatcherTimer and tray notifications.
 
-## Этап 8. Тренажёр, статистика и UI-слой
+Checks: below/at/above the threshold; reward once; reload without notifications; language change without a repeated award; day streak; day rollover; challenge with a baseline value; opening the right achievement from a notification.
 
-- [x] Из TypingTrainerViewModel выделить TrainingSession: позиция, ошибки, пауза, завершение и итоговые показатели. Время передавать через TimeProvider или узкий контракт.
-- [x] Сохранение результата выполняется один раз; окно результата открывает UI-слой.
-- [ ] Из KeyboardViewModel отделить сессионный текст, подсветку и расчёт скорости; не хранить глобальный статистический учёт в визуальной коллекции.
-- [ ] Для выбора периода статистики выделить расчёт диапазона дат; проверить границы месяца/года, високосный год, текущий период.
-- [ ] Ввести общий механизм PropertyChanged/асинхронных команд только после устранения основных смешанных обязанностей. Исключения команд должны наблюдаться, повторный запуск — контролироваться.
-- [ ] Подписки/DispatcherTimer имеют явного владельца и освобождаются. Переключение вкладок не должно умножать подписки.
-- [ ] Общие стили кнопок/скролла и повторяющиеся UI-блоки приводить к одному виду отдельными изменениями.
+Done when the rules are checked without WPF/SQLite and opening the tab does not require creating the whole card catalog.
 
-Состояние (2026-12-08): сессия тренажёра — TypingTrainingSession (Presentation/Model), время через TimeProvider; сохранение через ITypingTrainingResultStore, повторное сохранение и гонка со «Старт»/«Сброс» закрыты тестами TypingTrainerViewModelTests. Окно результата открывает TypingTrainerWindow по событию SessionFinished, окно тренажёра — ITypingTrainerWindowService. Из KeyboardViewModel ушло только открытие окна тренажёра и список клавиш (KeyboardLayoutDefinition); сессионный текст, подсветка и скорость там ещё остаются.
+## Stage 7. Gamepads
 
-Проверки: пауза не увеличивает активное время; правильные формулы скорости/точности; последний символ завершает сессию один раз; сброс; разные пробельные символы; диапазоны дат; отмена устаревшей загрузки; освобождение подписок.
+- [ ] Extract XInput and WinMM adapters from GamepadMonitorService.
+- [ ] Separate device discovery, mirror suppression and type detection from counting.
+- [ ] Make axis normalization, dead zone and significant-change detection pure functions.
+- [ ] Split GamepadStatisticsAccumulator and GamepadStatisticsRepository; pass device snapshots to the UI separately from writing.
+- [ ] Keep the current active/hidden tab behavior; a change of background collection mode is agreed separately.
 
-Готово, когда ViewModel отвечает за представление, а расчёты сессий/периодов проверяются обычными тестами без окна.
+State (2026-12-08): GamepadMonitorService is still one class of about 1006 lines; nothing from this stage is started.
 
-## Этап 9. Готовность к выпуску
+Checks: XInput/WinMM adapters on fake snapshots, mirrored devices, connect/disconnect, dead zone, held buttons, reopening the tab, saving on stop. A real device check stays manual.
 
-- [ ] Проверенный инструмент принятия известных старых схем, если выпуск предназначен пользователям прежних версий. Сначала backup и проверка структуры; неизвестная схема не принимается вслепую.
-- [ ] Отдельная миграция удаления WordPhrases после явного решения о судьбе старой истории. Не смешивать с переносом сущностей.
-- [ ] Скрипт создания миграции с именем и явным путём базы разработки; ошибки каждой команды проверяются. Применение после проверки сгенерированного файла, а не слепая цепочка.
-- [ ] Один понятный журнал ошибок, ограничение объёма/срока хранения, диагностический режим. Не записывать содержимое набираемых слов, текстов и названия клавиш в обычные performance-логи.
-- [ ] Ограничение числа backup-копий с понятной политикой; никогда не удалять единственную пригодную копию автоматически.
-- [ ] Удалить неиспользуемые пакеты/методы после проверки обращений. Preview/RC-пакеты пересмотреть по одному, с проверкой UI и нативных зависимостей.
-- [ ] CI: сборка, unit/integration-тесты, проверка несоответствия модели миграциям; аудит пакетов с согласованной политикой. Отчёт покрытия — инструмент поиска пробелов, а не самоцель.
-- [ ] README: фактические возможности, включение/отключение сбора, расположение данных, backup/восстановление, совместимость обновлений, известные ограничения.
-- [ ] Проверить установку/распаковку на чистой Windows, запуск без IDE, обновление поверх предыдущего релиза, автозагрузку, выход через трей, новую/управляемую/старую базу.
+Done when the device API can be replaced with a test source and the counting rules do not need a physical gamepad.
 
-Готово, когда проверки выполняются на собираемом артефакте, а не только из IDE, и обновление не требует от пользователя ручного SQL.
+## Stage 8. Trainer, statistics and the UI layer
 
-## Проверка производительности
+- [x] Extract TrainingSession from TypingTrainerViewModel: position, errors, pause, completion and final figures. Pass time through TimeProvider or a narrow contract.
+- [x] The result is saved once; the UI layer opens the result window.
+- [ ] Separate the session text, highlighting and speed calculation from KeyboardViewModel; do not keep global statistics in a visual collection.
+- [ ] Extract the date range calculation for the statistics period selector; check month/year boundaries, leap years, the current period.
+- [ ] Introduce a shared PropertyChanged/async command mechanism only after the main mixed responsibilities are removed. Command exceptions must be observed, re-entry controlled.
+- [ ] Subscriptions/DispatcherTimer have an explicit owner and are released. Switching tabs must not multiply subscriptions.
+- [ ] Bring shared button/scroll styles and repeated UI blocks to one look in separate changes.
 
-Сначала измеряем исходное состояние. Не обещаем конкретную экономию CPU только от появления новых классов.
+State (2026-12-08): the trainer session is TypingTrainingSession (Presentation/Model) with time through TimeProvider; saving goes through ITypingTrainingResultStore; a repeated save and the race with Start/Reset are covered by TypingTrainerViewModelTests. TypingTrainerWindow opens the result window on the SessionFinished event; ITypingTrainerWindowService opens the trainer window. Only opening the trainer window and the key list (KeyboardLayoutDefinition) left KeyboardViewModel; its session input buffer, highlighting and speed are still there.
 
-Сценарии на одном ноутбуке, одинаковом режиме питания и сравнимой нагрузке:
+Checks: a pause does not increase active time; correct speed/accuracy formulas; the last character finishes the session once; reset; different whitespace characters; date ranges; cancelling a stale load; releasing subscriptions.
 
-1. Холодный запуск и повторный запуск: время до окна, старта ввода, миграций, наличие лишних backup.
-2. 10 минут покоя с окном в трее: CPU процесса с учётом числа логических CPU, память, количество потоков, дисковые записи, размер очередей и логов.
-3. Активный ввод и движение мыши при скрытом окне, затем открытие вкладки: правильные суммы и отсутствие роста очереди.
-4. Быстрое переключение достижений/мыши/слов с движением мыши: длительность UI-dispatch и обработки события; p50/p95/p99, отдельно первый и последующие переходы.
-5. Обновление данных во время ввода: нет потери или двойного счёта.
-6. Длительная работа и многократное открытие/закрытие окон: память, подписки и потоки не растут без ограничения.
-7. Большая история: планы запросов, время чтения/записи, размер базы и backup. Сжатие/очистка базы не выполняются на каждом запуске.
+Done when ViewModels handle presentation and session/period calculations are checked with plain tests without a window.
 
-Численные бюджеты CPU/памяти/latency задаём после исходных измерений на этом устройстве. Критерии корректности действуют сразу: ноль потерянных/дублированных принятых событий, корректное завершение, отсутствие неограниченного отставания и сохранность базы.
+## Stage 9. Release readiness
 
-## Границы тестирования
+- [ ] A verified tool that accepts known old schemas, if the release targets users of earlier versions. Backup and structure check first; an unknown schema is never accepted blindly.
+- [ ] A separate migration that removes WordPhrases after an explicit decision about the old history. Do not mix it with moving entities.
+- [x] A migration creation script with a name and an explicit development database path; errors of every command are checked. Apply only after reviewing the generated file, not as a blind chain.
+- [ ] One clear error log, size/age limits, a diagnostics mode. Do not write typed words, texts or key names into regular performance logs.
+- [ ] A limit on the number of backup copies with a clear policy; never delete the only usable copy automatically.
+- [ ] Remove unused packages/methods after checking references. Review preview/RC packages one at a time, checking the UI and native dependencies.
+- [ ] CI: build, unit/integration tests, a model-vs-migrations mismatch check; package audit with an agreed policy. A coverage report is a tool for finding gaps, not a goal.
+- [ ] README: actual features, enabling/disabling capture, data location, backup/restore, update compatibility, known limitations.
+- [ ] Check install/unpack on a clean Windows, running without an IDE, updating over the previous release, autostart, exit through the tray, new/managed/old database.
 
-- Unit: правила подсчёта, буфер/повтор, подавление дублей, периоды, достижения, нормализация осей, TrainingSession.
-- Integration: настоящий SQLite, миграции, backup, транзакции, ошибки записи, репозитории.
-- Windows-specific: message loop, перенос callback на нужный поток; сценарии системного ввода отдельно от чистой логики.
-- Ручные проверки: реальный UI/DPI/мониторы/мышь/RDP/геймпад, tray и автозагрузка.
-- Не писать тесты на каждый getter/setter, имя класса или порядок вызовов без пользовательского смысла. Нельзя считать проверку фильтра в fake-репозитории проверкой настоящего SQL.
+State (2026-12-08): the `/clickstat-migration` skill creates a named migration through the design-time DataContextFactory (in-memory, no real database), checks every command's exit code and the generated SQL, and never applies migrations. PerformanceLog has a size limit, but there is no single error log with retention. Backups are created without a count limit. CI runs restore, build and tests, without a migration check or package audit. The unused `SQLite` 3.13.0 package is still referenced in ClickStat.App; Microsoft.Extensions.DependencyInjection is a 10.0 preview and LiveChartsCore is an RC.
 
-## Как выбираем следующую задачу
+Done when checks run on the built artifact, not only from the IDE, and an update needs no manual SQL from the user.
 
-1. Закрываем этап 0 и текущие изменения миграций.
-2. Начинаем этап 1 с AppPaths и устранения скрытого new у обработчиков клавиатуры.
-3. Затем завершаем жизненный цикл и остановку.
-4. После этого WordProcessor -> границы проектов -> ввод/MainViewModel -> мышь -> достижения -> геймпады -> тренажёр/UI -> выпуск.
+## Performance check
 
-У каждого блока отдельный небольшой результат и возможность остановиться с работающим приложением. Реализацию любого нового интерфейса добавляем вместе с его первым реальным использованием, а не заранее ради структуры папок.
+Measure the baseline first. Do not promise specific CPU savings just from new classes.
+
+Scenarios on one laptop, with the same power mode and comparable load:
+
+1. Cold start and restart: time to the window, to input start, migrations, unnecessary backups.
+2. 10 minutes idle with the window in the tray: process CPU accounting for the number of logical CPUs, memory, thread count, disk writes, queue and log sizes.
+3. Active typing and mouse movement with the window hidden, then opening a tab: correct totals and no queue growth.
+4. Fast switching between achievements/mouse/words while moving the mouse: UI dispatch and event handling duration; p50/p95/p99, first and later switches separately.
+5. Refreshing data while typing: no lost or double counts.
+6. Long run and opening/closing windows many times: memory, subscriptions and threads do not grow without bound.
+7. Large history: query plans, read/write time, database and backup size. Database compaction/cleanup does not run on every start.
+
+Numeric CPU/memory/latency budgets are set after baseline measurements on this device. Correctness criteria apply right away: zero lost or duplicated accepted events, correct shutdown, no unbounded lag and a safe database.
+
+## Test boundaries
+
+- Unit: counting rules, buffer/retry, duplicate suppression, periods, achievements, axis normalization, TrainingSession.
+- Integration: real SQLite, migrations, backup, transactions, write errors, repositories.
+- Windows-specific: message loop, moving callbacks to the right thread; system input scenarios separate from pure logic.
+- Manual checks: real UI/DPI/monitors/mouse/RDP/gamepad, tray and autostart.
+- Do not write tests for every getter/setter, class name or call order without user-facing meaning. A filter check in a fake repository is not a check of the real SQL.
+
+## How we choose the next task
+
+1. Close stage 0 and the current migration changes.
+2. Start stage 1 with AppPaths and removing the hidden new of keyboard processors.
+3. Then finish the lifecycle and shutdown.
+4. After that: WordProcessor -> project boundaries -> input/MainViewModel -> mouse -> achievements -> gamepads -> trainer/UI -> release.
+
+Each block has its own small result and a point where we can stop with a working app. Any new interface is added together with its first real use, not in advance for the sake of folder structure.

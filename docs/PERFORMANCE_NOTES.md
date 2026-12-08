@@ -1,71 +1,70 @@
-# Проверка производительности ClickStat
+# ClickStat performance notes
 
-Обновлено: 2026-11-12. Изменения относятся к интерфейсу; подсчёт и сохранение
-событий в фоновых обработчиках не ограничиваются частотой перерисовки.
+Updated: 2026-11-12. The changes concern the UI; counting and saving events in the
+background processors are not limited by the redraw rate.
 
-## Исходный замер
+## Baseline measurement
 
-В активной минуте 2026-11-05 процесс потреблял в среднем 1,53% общего CPU,
-с пиком 5,55% на 16 логических процессорах. Журнал зафиксировал 1204 задержки
-доставки событий мыши в UI от 100 мс, максимум 1435 мс. Достижения загружались
-371–809 мс. Это исходные показатели до текущих изменений, а не результат после них.
+During an active minute on 2026-11-05 the process used 1.53% of total CPU on average,
+peaking at 5.55% on 16 logical processors. The log recorded 1204 mouse event delivery
+delays to the UI of 100 ms or more, with a maximum of 1435 ms. Achievements loaded in
+371–809 ms. These are baseline figures before the current changes, not results after them.
 
-## Завершено
+## Finished
 
-- LiveEventBus накапливает счётчики и держит не более одного ожидающего задания
-  Dispatcher. Первый ввод не ждёт таймера на 50–100 мс. Следующее событие,
-  поступившее во время доставки, попадает в следующий пакет.
-- Порядок физических клавиш и Shift для тренажёра сохранён отдельно от агрегированных
-  счётчиков. В открытых вкладках клавиатуры и мыши счётчики и подсветка обновляются
-  при ближайшем проходе Dispatcher с приоритетом Input.
-- Скрытые вкладки клавиатуры/мыши накапливают значения без уведомлений для
-  перерисовки. При скрытом или свёрнутом главном окне пакет счётчиков ожидает
-  восстановления окна; очередь заданий UI не растёт на каждое событие.
-- Исторические события после восстановления не запускают старую подсветку и
-  не увеличивают текущую скорость печати. Свежие события в том же пакете сохраняют
-  свою подсветку.
-- На самой модели мыши подсвечиваются левая, правая, средняя, обе боковые кнопки
-  и направления прокрутки. Удалены повторные эффекты размытой тени на карточках.
-- Показанные счётчики мыши не откатываются назад при завершении чтения старого
-  снимка базы. Это защита монотонности; полная согласованная граница снимка и
-  live-дельт остаётся отдельной задачей плана рефакторинга.
-- Достижения отображаются виртуализированными строками по три карточки.
-  Неизменившиеся карточки и строки переиспользуются. Повторное открытие в течение
-  10 секунд использует кэш, а кнопка «Обновить» обходит его. После ухода с вкладки
-  завершающийся запрос не строит её карточки.
-- Кисти темы, теплокарты клавиатуры и тренажёра заморожены и переиспользуются.
-  Конвертеры не создают новую кисть для каждого повторного чтения binding.
+- LiveEventBus accumulates counters and keeps at most one pending Dispatcher job.
+  The first input does not wait for a 50–100 ms timer. An event that arrives during
+  delivery goes into the next batch.
+- The order of physical keys and Shift for the trainer is kept separately from the
+  aggregated counters. In open keyboard and mouse tabs counters and highlighting update
+  on the next Dispatcher pass with Input priority.
+- Hidden keyboard/mouse tabs accumulate values without redraw notifications. While the
+  main window is hidden or minimized, the counter batch waits for the window to be
+  restored; the UI job queue does not grow with every event.
+- Historical events after restoring do not replay old highlighting and do not raise
+  the current typing speed. Fresh events in the same batch keep their highlighting.
+- The mouse model highlights the left, right and middle buttons, both side buttons
+  and both scroll directions. Repeated blur shadow effects on cards were removed.
+- Displayed mouse counters do not roll back when a read of an older database snapshot
+  finishes. This guarantees monotonic values; a fully consistent boundary between the
+  snapshot and live deltas remains a separate refactoring plan task.
+- Achievements are shown as virtualized rows of three cards. Unchanged cards and rows
+  are reused. Reopening within 10 seconds uses the cache, and the Refresh button
+  bypasses it. After leaving the tab, a finishing request does not build its cards.
+- Theme, keyboard heatmap and trainer brushes are frozen and reused. Converters do not
+  create a new brush for every repeated binding read.
 
-## Автоматические проверки
+## Automated checks
 
-134 теста проходят в Release, включая 35 добавленных проверок/случаев.
+134 tests pass in Release, including 35 added checks/cases.
 
-- Контролируемый пакет: 10000 нажатий клавиши, 10000 кликов и 10000 событий
-  прокрутки доставляются одним UI-пакетом без потери значений.
-- Конкурентные источники, события во время доставки, порядок тренажёра,
-  скрытие/восстановление окна, отсутствие ожидания конца непрерывного ввода.
-- Счётчики и подсветка клавиатуры, все пять поверхностей модели мыши,
-  колёсико, завершение подсветки, отсутствие уведомлений скрытой вкладки.
-- Обновление мыши во время чтения базы без отката отображаемого счётчика.
-- Кэш достижений и принудительное обновление, повтор после ошибки,
-  отмена построения скрытой вкладки и переиспользование карточек/строк.
-- Настоящий WPF-контрол с 300 достижениями: видимая строка создаётся,
-  последняя невидимая строка не имеет визуального контейнера.
-- Сохранение цветов и переиспользование замороженных кистей.
+- Controlled batch: 10000 key presses, 10000 clicks and 10000 scroll events are
+  delivered in one UI batch without losing values.
+- Concurrent sources, events during delivery, trainer order, hiding/restoring the
+  window, no waiting for continuous input to end.
+- Keyboard counters and highlighting, all five surfaces of the mouse model, the wheel,
+  highlight expiry, no notifications from a hidden tab.
+- Mouse refresh during a database read without rolling back the displayed counter.
+- Achievement cache and forced refresh, retry after an error, cancelling the build of
+  a hidden tab and reusing cards/rows.
+- A real WPF control with 300 achievements: the visible row is created, the last
+  invisible row has no visual container.
+- Keeping colors and reusing frozen brushes.
 
-Все файловые/SQLite-тесты используют временные данные. Работающее приложение
-пользователя и его база для экспериментов не останавливались и не изменялись.
+All file/SQLite tests use temporary data. The user's running app and database were
+neither stopped nor changed for experiments.
 
-## Что проверить после пересборки
+## What to check after rebuilding
 
-1. Повторить активную минуту: клавиатура, мышь, прокрутка и быстрое переключение вкладок.
-2. Отдельно записать минуту со скрытым окном и активным вводом. После восстановления
-   проверить суммы и отсутствие проигрывания старых нажатий.
-3. Сравнить CPU, рабочий набор, private bytes и задержки input.ui_batch с исходным
-   замером. Сценарий и режим питания должны совпадать.
-4. Снять профиль удерживаемой памяти и проверить конфигурацию с 4 ГБ ОЗУ.
-5. Отдельно измерить холодный запуск и проверить уязвимую зависимость SQLite.
+1. Repeat the active minute: keyboard, mouse, scrolling and fast tab switching.
+2. Separately record a minute with the window hidden and active input. After restoring,
+   check the totals and that old presses are not replayed.
+3. Compare CPU, working set, private bytes and input.ui_batch delays with the baseline.
+   The scenario and power mode must match.
+4. Take a retained memory profile and check a 4 GB RAM configuration.
+5. Separately measure a cold start. (The vulnerable SQLite dependency was updated on
+   2026-12-08; see the refactoring plan.)
 
-Тесты не являются замером потребления всего приложения. Снижение общего CPU/RAM
-и пригодность для 4 ГБ пока не подтверждены повторным измерением. Ленивое создание
-вкладок и отдельный процесс интерфейса в этот этап не входят.
+Tests are not a measurement of the whole app's consumption. Lower overall CPU/RAM and
+fitness for 4 GB are not yet confirmed by a repeated measurement. Lazy tab creation and
+a separate UI process are not part of this stage.

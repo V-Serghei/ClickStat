@@ -181,7 +181,7 @@ public sealed class TypingTrainingSession
 
     private static string DetectLanguage(string text)
     {
-        var cyrillic = text.Count(c => c >= 'Ѐ' && c <= 'ӿ');
+        var cyrillic = text.Count(c => c >= '\u0400' && c <= '\u04FF');
         var latin = text.Count(c => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'));
 
         if (cyrillic == 0 && latin == 0) return "Other";

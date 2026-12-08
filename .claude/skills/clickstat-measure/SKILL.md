@@ -1,6 +1,6 @@
 ---
 name: clickstat-measure
-description: Measures CPU, memory, threads and handles of the ClickStat process the user already started, for a named scenario, and compares runs with the baseline in docs/PERFORMANCE_NOTES.md. Read-only towards the app. Use when the user asks to measure ClickStat performance ("замерь", "сделай замер", "сравни производительность").
+description: Measures CPU, memory, threads and handles of the ClickStat process the user already started, for a named scenario, and compares runs with the baseline in docs/PERFORMANCE_NOTES.md. Read-only towards the app. Use when the user asks to measure ClickStat performance in any language.
 ---
 
 # Measure ClickStat performance
@@ -9,7 +9,7 @@ The user starts ClickStat and does the scenario. You only sample the running pro
 
 ## 1. Agree the scenario
 
-Use the scenarios from `docs/REFACTORING_PLAN.md` ("Проверка производительности") and `docs/PERFORMANCE_NOTES.md` ("Что проверить после пересборки"). Short names:
+Use the scenarios from `docs/REFACTORING_PLAN.md` ("Performance check") and `docs/PERFORMANCE_NOTES.md` ("What to check after rebuilding"). Short names:
 
 - `idle-tray` - 10 min, window hidden in the tray, no input (`-Seconds 600`);
 - `active-minute` - 60 s of keyboard, mouse, scroll and fast tab switching;
@@ -29,10 +29,10 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .claude/
 
 Timeout: seconds + 60 s, at most 600000 ms (for longer runs use a background command). Exit 3: the app is not running - ask the user to start it.
 
-## 3. Report (in Russian)
+## 3. Report (in the user's language)
 
 - The table from the output and the result file in `.claude/measure-results/`.
-- Comparison with earlier runs of the same scenario in that folder and with the baseline in `PERFORMANCE_NOTES.md` ("Исходный замер": average 1.53% CPU, peak 5.55% on 16 logical CPUs). Show the difference, not conclusions the data does not support.
+- Comparison with earlier runs of the same scenario in that folder and with the baseline in `PERFORMANCE_NOTES.md` ("Baseline measurement": average 1.53% CPU, peak 5.55% on 16 logical CPUs). Show the difference, not conclusions the data does not support.
 - One run is not proof. Suggest repeating if the difference is small or the scenario differed.
 - UI delivery latency (`input.ui_batch`) lives in the app's diagnostics log; this script does not read it. Ask the user to share it if needed.
 

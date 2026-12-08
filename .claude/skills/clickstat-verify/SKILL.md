@@ -1,6 +1,6 @@
 ---
 name: clickstat-verify
-description: Verifies ClickStat changes by reviewing the diff and running the CI restore, build, and test commands. Use after changing C#, XAML, project, solution, package, SDK, or CI files, or when the user asks to check or verify ClickStat ("проверь изменения", "запусти проверку"). Reports PASS, FAIL, or NOT RUN; does not fix code.
+description: Verifies ClickStat changes by reviewing the diff and running the CI restore, build, and test commands. Use after changing C#, XAML, project, solution, package, SDK, or CI files, or when the user asks to check or verify ClickStat, in any language. Reports PASS, FAIL, or NOT RUN; does not fix code.
 ---
 
 # Verify ClickStat
@@ -23,7 +23,7 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File .claude/
 
 It can take several minutes; use a timeout of at least 600000 ms. The script already handles:
 
-- ClickStat running from `bin\Release`: no commands run, result BLOCKED;
+- ClickStat running from `bin\Release`: no commands run, result BLOCKED; report it in one line as skipped and do not ask the user to close the app;
 - another check already running, missing `dotnet`, network or disk problems, time limit: BLOCKED;
 - a test run with zero passed tests: BLOCKED, never PASS;
 - test diagnostics kept out of `Documents\KeyClick`.
