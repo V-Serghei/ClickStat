@@ -6,7 +6,12 @@ namespace ClickStat.Core.Services;
 
 public class SavingClickService: ISavingClick
 {
-    private readonly KeyDataProcessor _keyData = new();
+    private readonly KeyDataProcessor _keyData;
+
+    public SavingClickService(KeyDataProcessor keyData)
+    {
+        _keyData = keyData;
+    }
 
     public Task SaveClick(Keys key) => _keyData.ProcessKeyPress(key);
 

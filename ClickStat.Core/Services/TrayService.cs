@@ -6,16 +6,22 @@ using Application = System.Windows.Application;
 
 namespace ClickStat.Core.Services;
 
-public class TrayService : ITrayService
+public class TrayService : ITrayService, IDisposable
 {
     
     private NotifyIcon? _notifyIcon;
     private Window? _mainWindow;
     private string? _notificationAchievementId;
     public event Action<string>? AchievementNotificationClicked;
+    public event Action? ExitRequested;
 
     public void Initialize(Window window)
     {
+        ArgumentNullException.ThrowIfNull(window);
+
+        if (_notifyIcon is not null)
+            return;
+
         _mainWindow = window;
         _mainWindow.Closing += MainWindow_Closing;
         _notifyIcon = new NotifyIcon
@@ -72,6 +78,22 @@ public class TrayService : ITrayService
 
     private void OnExitClick(object? sender, EventArgs e)
     {
-        Application.Current.Shutdown();
+        Application.Current.Dispatcher.BeginInvoke(
+            new Action(() => ExitRequested?.Invoke()));
+    }
+
+    public void Dispose()
+    {
+        if (_mainWindow is not null)
+            _mainWindow.Closing -= MainWindow_Closing;
+        _mainWindow = null;
+
+        if (_notifyIcon is null) return;
+        var icon = _notifyIcon.Icon;
+        _notifyIcon.Visible = false;
+        _notifyIcon.ContextMenuStrip?.Dispose();
+        _notifyIcon.Dispose();
+        icon?.Dispose();
+        _notifyIcon = null;
     }
 }

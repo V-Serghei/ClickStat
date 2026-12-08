@@ -29,6 +29,15 @@ public partial class MainWindow : Window
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(ClearButtonFocusAfterClick), true);
         SourceInitialized += OnSourceInitialized;
         Closed += OnClosed;
+        IsVisibleChanged += (_, _) => UpdateLiveVisibility();
+        StateChanged += (_, _) => UpdateLiveVisibility();
+        Loaded += (_, _) => UpdateLiveVisibility();
+    }
+
+    private void UpdateLiveVisibility()
+    {
+        if (DataContext is MainViewModel viewModel)
+            viewModel.SetWindowVisible(IsVisible && WindowState != WindowState.Minimized);
     }
 
     private void ClearButtonFocusAfterClick(object sender, RoutedEventArgs e)

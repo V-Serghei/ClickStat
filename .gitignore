@@ -18,3 +18,8 @@ artifacts/
 *.user
 *.userosscache
 *.sln.docstates
+
+# Claude Code check logs
+.claude/check-results/
+.claude/measure-results/
+.claude/pr-description.md

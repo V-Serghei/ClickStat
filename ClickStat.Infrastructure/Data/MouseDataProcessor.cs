@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.Data.Sqlite;
@@ -46,76 +47,37 @@ public class MouseDataProcessor : IDisposable
     private readonly Timer _saveTimer;
     private readonly Timer _cursorSampleTimer;
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    private bool _stopping;
 
-    public MouseDataProcessor()
+    public MouseDataProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folder = Path.Combine(docs, "KeyClick");
-        Directory.CreateDirectory(folder);
-        _dbPath = Path.Combine(folder, "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
 
-        EnsureSchema();
+        _dbPath = paths.DatabasePath;
+
         EnsureDefaultButtons();
         LoadRegisteredCodes();
 
-        _saveTimer = new Timer(SaveIntervalSeconds * 1000) { AutoReset = true };
+        _saveTimer = new Timer(SaveIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _saveTimer.Elapsed += async (_, _) => await FlushToDatabase();
         _saveTimer.Start();
-        _cursorSampleTimer = new Timer(1000) { AutoReset = true };
+
+        _cursorSampleTimer = new Timer(1000)
+        {
+            AutoReset = true
+        };
+
         _cursorSampleTimer.Elapsed += (_, _) => SampleCursorPosition();
         _cursorSampleTimer.Start();
     }
 
     // ──────────────────────────────────────────────
-    // Schema helpers (safe for existing DBs)
+    // Default statistics rows
     // ──────────────────────────────────────────────
-
-    private void EnsureSchema()
-    {
-        using var ctx = new DataContext(_dbPath);
-        ctx.Database.EnsureCreated();
-
-        // Add IsRegistered column if the table existed before this feature
-        try
-        {
-            ctx.Database.ExecuteSqlRaw(
-                "ALTER TABLE MouseStatistics ADD COLUMN IsRegistered INTEGER NOT NULL DEFAULT 1");
-        }
-        catch { /* column already exists — ignore */ }
-
-        // Create scroll table if it didn't exist yet
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS MouseScrollStatistics (
-                Id                INTEGER PRIMARY KEY,
-                ScrollUpNotches   INTEGER NOT NULL DEFAULT 0,
-                ScrollDownNotches INTEGER NOT NULL DEFAULT 0
-            )");
-
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS MouseClickCells (
-                CellId INTEGER PRIMARY KEY,
-                GridX  INTEGER NOT NULL DEFAULT 0,
-                GridY  INTEGER NOT NULL DEFAULT 0,
-                Count  INTEGER NOT NULL DEFAULT 0
-            )");
-
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS MouseDistances (
-                Id         INTEGER PRIMARY KEY,
-                TotalUnits INTEGER NOT NULL DEFAULT 0
-            )");
-
-        ctx.Database.ExecuteSqlRaw(@"
-            CREATE TABLE IF NOT EXISTS CursorHeatmapCells (
-                LayoutKey TEXT NOT NULL,
-                CellId INTEGER NOT NULL,
-                Seconds INTEGER NOT NULL DEFAULT 0,
-                Visits INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (LayoutKey, CellId)
-            )");
-        try { ctx.Database.ExecuteSqlRaw("ALTER TABLE CursorHeatmapCells ADD COLUMN Visits INTEGER NOT NULL DEFAULT 0"); }
-        catch (SqliteException ex) when (ex.SqliteErrorCode == 1 && ex.Message.Contains("duplicate column", StringComparison.OrdinalIgnoreCase)) { }
-    }
 
     private void EnsureDefaultButtons()
     {
@@ -233,6 +195,7 @@ public class MouseDataProcessor : IDisposable
         lock (_lock)
         {
             var key = (layout, x * gridHeight + y);
+            if (_stopping) return;
             _cursorHeatmapBuffer[key] = _cursorHeatmapBuffer.GetValueOrDefault(key) + 1;
         }
     }
@@ -343,15 +306,15 @@ public class MouseDataProcessor : IDisposable
     // Persistence
     // ──────────────────────────────────────────────
 
-    private async Task FlushToDatabase()
+    private async Task FlushToDatabase(bool throwOnFailure = false)
     {
         using var timing = ClickStat.Infrastructure.Diagnostics.PerformanceLog.Measure("mouse.flush");
         await _flushGate.WaitAsync();
-        try { await FlushToDatabaseCore(); }
+        try { await FlushToDatabaseCore(throwOnFailure); }
         finally { _flushGate.Release(); }
     }
 
-    private async Task FlushToDatabaseCore()
+    private async Task FlushToDatabaseCore(bool throwOnFailure)
     {
         Dictionary<int, (string name, long count)> buttonSnapshot;
         Dictionary<int, int> heatSnap;
@@ -468,6 +431,9 @@ public class MouseDataProcessor : IDisposable
                 _scrollDownBuffer += scrollDown;
                 _distanceBuffer += distance;
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
@@ -476,9 +442,10 @@ public class MouseDataProcessor : IDisposable
 
     public async Task OnApplicationExitAsync()
     {
+        lock (_lock) _stopping = true;
         _saveTimer.Stop();
         _cursorSampleTimer.Stop();
-        await FlushToDatabase();
+        await FlushToDatabase(throwOnFailure: true);
     }
 
     public void Dispose()

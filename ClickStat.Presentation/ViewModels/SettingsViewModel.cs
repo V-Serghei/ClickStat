@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -14,9 +15,7 @@ public class SettingsViewModel : INotifyPropertyChanged
     private readonly IStartupService _startupService;
     private readonly WordProcessor _wordProcessor;
 
-    private static readonly string SettingsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KeyClick");
-    private static readonly string BgFile = Path.Combine(SettingsDir, "background.txt");
+    private readonly AppPaths _paths;
 
     // ── Injected by MainViewModel ──────────────────────────────────────────
     internal BreakReminderService? BreakReminder { get; set; }
@@ -109,10 +108,6 @@ public class SettingsViewModel : INotifyPropertyChanged
 
     // ── Background image ──────────────────────────────────────────────────
 
-    // Default = pack URI to built-in Assets/fill.jpg
-    private const string DefaultBg = "pack://siteoforigin:,,,/Assets/fill.jpg";
-    private static readonly string AssemblyBg =
-        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "fill.jpg");
 
     private string _backgroundPath = "";
     public string BackgroundPath
@@ -131,7 +126,7 @@ public class SettingsViewModel : INotifyPropertyChanged
     public string BackgroundUri =>
         !string.IsNullOrEmpty(_backgroundPath) && File.Exists(_backgroundPath)
             ? _backgroundPath
-            : (File.Exists(AssemblyBg) ? AssemblyBg : "");
+            : (File.Exists(_paths.DefaultBackgroundPath) ? _paths.DefaultBackgroundPath : "");
 
     public void ClearBackground()
     {
@@ -142,8 +137,10 @@ public class SettingsViewModel : INotifyPropertyChanged
     }
 
     // ── Constructor ───────────────────────────────────────────────────────
-    public SettingsViewModel(IStartupService startupService, WordProcessor wordProcessor)
+    public SettingsViewModel(IStartupService startupService, WordProcessor wordProcessor, AppPaths paths)
     {
+        ArgumentNullException.ThrowIfNull(paths);
+        _paths = paths;
         _startupService = startupService;
         _wordProcessor = wordProcessor;
         LoadBgPath();
@@ -154,8 +151,8 @@ public class SettingsViewModel : INotifyPropertyChanged
     {
         try
         {
-            if (File.Exists(BgFile))
-                _backgroundPath = File.ReadAllText(BgFile).Trim();
+            if (File.Exists(_paths.BackgroundSettingsPath))
+                _backgroundPath = File.ReadAllText(_paths.BackgroundSettingsPath).Trim();
         }
         catch { /* ignore */ }
     }
@@ -164,8 +161,8 @@ public class SettingsViewModel : INotifyPropertyChanged
     {
         try
         {
-            Directory.CreateDirectory(SettingsDir);
-            File.WriteAllText(BgFile, _backgroundPath);
+            Directory.CreateDirectory(_paths.DataDirectory);
+            File.WriteAllText(_paths.BackgroundSettingsPath, _backgroundPath);
         }
         catch { /* ignore */ }
     }

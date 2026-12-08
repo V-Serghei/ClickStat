@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
@@ -11,9 +12,8 @@ namespace ClickStat.Presentation.Services;
 public sealed class LocalizationService : INotifyPropertyChanged
 {
     private readonly Dictionary<string, Dictionary<string, string>> _languages = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly string SettingsDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "KeyClick");
-    private static readonly string LanguageFile = Path.Combine(SettingsDir, "ui-language.txt");
+    private static readonly AppPaths Paths = AppPaths.CreateDefault();
+    private static readonly string LanguageFile = Paths.LanguageSettingsPath;
     private string _currentLanguage = "ru";
 
     public static LocalizationService Instance { get; } = new();
@@ -69,7 +69,7 @@ public sealed class LocalizationService : INotifyPropertyChanged
 
     private void LoadLanguages()
     {
-        var folder = Path.Combine(AppContext.BaseDirectory, "Localization");
+        var folder = Paths.LocalizationDirectory;
         if (!Directory.Exists(folder))
             return;
 
@@ -117,7 +117,7 @@ public sealed class LocalizationService : INotifyPropertyChanged
     {
         try
         {
-            Directory.CreateDirectory(SettingsDir);
+            Directory.CreateDirectory(Paths.DataDirectory);
             File.WriteAllText(LanguageFile, code);
         }
         catch

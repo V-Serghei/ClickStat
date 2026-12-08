@@ -5,7 +5,7 @@ using ClickStat.Infrastructure.InputMonitoring;
 
 namespace ClickStat.Core.Services;
 
-public class MouseMonitorService : IMouseMonitorService
+public class MouseMonitorService : IMouseMonitorService, IDisposable
 {
     private readonly MouseMonitor _monitor = new();
 
@@ -22,4 +22,7 @@ public class MouseMonitorService : IMouseMonitorService
 
     public void StartMonitoring() => _monitor.Subscribe();
     public void StopMonitoring()  => _monitor.Unsubscribe();
+    public Task StopMonitoringAsync() => _monitor.StopAsync();
+
+    public void Dispose() => _monitor.Dispose();
 }

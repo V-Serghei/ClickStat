@@ -1,3 +1,4 @@
+using ClickStat.Infrastructure.Configuration;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
@@ -17,6 +18,7 @@ public sealed class GamepadMonitorService : IDisposable
     private const double TriggerPressedThreshold = 0.35;
 
     private readonly object _gate = new();
+    private readonly object _flushGate = new();
     private readonly Dictionary<string, GamepadRuntimeState> _devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string DeviceId, string ButtonName), GamepadButtonDelta> _buttonBuffer = new();
     private readonly Dictionary<string, GamepadMoveDelta> _moveBuffer = new(StringComparer.OrdinalIgnoreCase);
@@ -27,17 +29,16 @@ public sealed class GamepadMonitorService : IDisposable
     private DateTime _lastScanUtc = DateTime.MinValue;
     private DateTime _lastSnapshotPublishUtc = DateTime.MinValue;
     private bool _isInitialized;
+    private bool _stopping;
 
     public event EventHandler<IReadOnlyList<GamepadSnapshot>>? SnapshotsChanged;
 
     public bool IsRunning { get; private set; }
 
-    public GamepadMonitorService()
+    public GamepadMonitorService(AppPaths paths)
     {
-        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folder = Path.Combine(documents, "KeyClick");
-        Directory.CreateDirectory(folder);
-        _dbPath = Path.Combine(folder, "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+        _dbPath = paths.DatabasePath;
         _connectionString = BuildConnectionString(_dbPath);
     }
 
@@ -45,7 +46,7 @@ public sealed class GamepadMonitorService : IDisposable
     {
         lock (_gate)
         {
-            if (IsRunning)
+            if (IsRunning || _stopping)
                 return;
 
             EnsureInitializedLocked();
@@ -80,6 +81,7 @@ public sealed class GamepadMonitorService : IDisposable
         IReadOnlyList<GamepadSnapshot> snapshots;
         lock (_gate)
         {
+            if (_stopping) return;
             EnsureInitializedLocked();
             ScanNowCore();
             PollKnownDevicesCore();
@@ -96,6 +98,30 @@ public sealed class GamepadMonitorService : IDisposable
             EnsureInitializedLocked();
             return BuildSnapshotsLocked();
         }
+    }
+
+    public async Task StopMonitoringAsync()
+    {
+        Timer? pollTimer;
+        Timer? saveTimer;
+        lock (_gate)
+        {
+            _stopping = true;
+            IsRunning = false;
+            pollTimer = _timer;
+            saveTimer = _saveTimer;
+            _timer = null;
+            _saveTimer = null;
+        }
+
+        if (pollTimer is not null) await pollTimer.DisposeAsync();
+        if (saveTimer is not null) await saveTimer.DisposeAsync();
+    }
+
+    public async Task OnApplicationExitAsync()
+    {
+        await StopMonitoringAsync();
+        await Task.Run(() => FlushSafely(throwOnFailure: true));
     }
 
     public void Dispose() => Stop();
@@ -197,7 +223,6 @@ public sealed class GamepadMonitorService : IDisposable
         _isInitialized = true;
         try
         {
-            EnsureSchema();
             LoadPersistedDevicesLocked();
         }
         catch
@@ -440,21 +465,25 @@ public sealed class GamepadMonitorService : IDisposable
             .ToArray();
     }
 
-    private void BufferButtonDelta(GamepadRuntimeState device, string buttonName)
-    {
-        var key = (device.DeviceId, buttonName);
-        if (_buttonBuffer.TryGetValue(key, out var existing))
-        {
-            _buttonBuffer[key] = existing with
-            {
-                DisplayName = device.DisplayName,
-                DeviceType = device.DeviceType,
-                Count = existing.Count + 1
-            };
-            return;
-        }
+    private void BufferButtonDelta(GamepadRuntimeState device, string buttonName) =>
+        BufferButtonDelta(device.DeviceId, device.DisplayName, device.DeviceType, buttonName);
 
-        _buttonBuffer[key] = new GamepadButtonDelta(device.DisplayName, device.DeviceType, 1);
+    internal void BufferButtonDelta(string deviceId, string displayName,
+        GamepadDeviceType deviceType, string buttonName)
+    {
+        lock (_gate)
+        {
+            var key = (deviceId, buttonName);
+            if (_buttonBuffer.TryGetValue(key, out var existing))
+                _buttonBuffer[key] = existing with
+                {
+                    DisplayName = displayName,
+                    DeviceType = deviceType,
+                    Count = existing.Count + 1
+                };
+            else
+                _buttonBuffer[key] = new GamepadButtonDelta(displayName, deviceType, 1);
+        }
     }
 
     private void BufferMoveDelta(GamepadRuntimeState device)
@@ -473,42 +502,6 @@ public sealed class GamepadMonitorService : IDisposable
         _moveBuffer[device.DeviceId] = new GamepadMoveDelta(device.DisplayName, device.DeviceType, 1);
     }
 
-    private void EnsureSchema()
-    {
-        using var connection = new SqliteConnection(_connectionString);
-        connection.Open();
-
-        using var pragmaCommand = connection.CreateCommand();
-        pragmaCommand.CommandText = """
-            PRAGMA busy_timeout = 5000;
-            PRAGMA journal_mode = WAL;
-            PRAGMA synchronous = NORMAL;
-            """;
-        pragmaCommand.ExecuteNonQuery();
-
-        using var buttonCommand = connection.CreateCommand();
-        buttonCommand.CommandText = @"
-            CREATE TABLE IF NOT EXISTS GamepadButtonStatistics (
-                DeviceId   TEXT NOT NULL,
-                ButtonName TEXT NOT NULL,
-                DisplayName TEXT NOT NULL,
-                DeviceType INTEGER NOT NULL,
-                Count      INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (DeviceId, ButtonName)
-            )";
-        buttonCommand.ExecuteNonQuery();
-
-        using var deviceCommand = connection.CreateCommand();
-        deviceCommand.CommandText = @"
-            CREATE TABLE IF NOT EXISTS GamepadDeviceStatistics (
-                DeviceId        TEXT PRIMARY KEY,
-                DisplayName     TEXT NOT NULL,
-                DeviceType      INTEGER NOT NULL,
-                TotalStickMoves INTEGER NOT NULL DEFAULT 0
-            )";
-        deviceCommand.ExecuteNonQuery();
-    }
-
     private void LoadPersistedDevices()
     {
         lock (_gate)
@@ -519,7 +512,6 @@ public sealed class GamepadMonitorService : IDisposable
 
     private void LoadPersistedDevicesLocked()
     {
-        EnsureSchema();
         using var connection = new SqliteConnection(_connectionString);
         connection.Open();
 
@@ -599,7 +591,6 @@ public sealed class GamepadMonitorService : IDisposable
     {
         try
         {
-            EnsureSchema();
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
 
@@ -640,7 +631,13 @@ public sealed class GamepadMonitorService : IDisposable
         }
     }
 
-    private void FlushSafely()
+    private void FlushSafely(bool throwOnFailure = false)
+    {
+        lock (_flushGate)
+            FlushCore(throwOnFailure);
+    }
+
+    private void FlushCore(bool throwOnFailure)
     {
         Dictionary<(string DeviceId, string ButtonName), GamepadButtonDelta> buttonSnapshot;
         Dictionary<string, GamepadMoveDelta> moveSnapshot;
@@ -658,7 +655,6 @@ public sealed class GamepadMonitorService : IDisposable
 
         try
         {
-            EnsureSchema();
             using var connection = new SqliteConnection(_connectionString);
             connection.Open();
             using var transaction = connection.BeginTransaction();
@@ -722,6 +718,9 @@ public sealed class GamepadMonitorService : IDisposable
                         _moveBuffer[deviceId] = delta;
                 }
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 

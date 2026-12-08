@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using Microsoft.EntityFrameworkCore;
@@ -20,9 +21,7 @@ public sealed class AppUsageProcessor : IDisposable
     private readonly string _dbPath;
     private readonly Timer _flushTimer;
     private readonly object _lock = new();
-    private readonly object _schemaGate = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
-    private bool _schemaReady;
 
     private readonly Dictionary<string, (string name, int keys, int clicks)> _buffer = new();
     private readonly Dictionary<string, string> _nameCache = new();
@@ -48,12 +47,17 @@ public sealed class AppUsageProcessor : IDisposable
         ["windowsterminal.exe"] = "Windows Terminal"
     };
 
-    public AppUsageProcessor()
+    public AppUsageProcessor(AppPaths paths)
     {
-        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        _dbPath = Path.Combine(docs, "KeyClick", "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _flushTimer = new Timer(FlushIntervalSeconds * 1000) { AutoReset = true };
+        _dbPath = paths.DatabasePath;
+
+        _flushTimer = new Timer(FlushIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
         _flushTimer.Elapsed += async (_, _) => await Flush();
         _flushTimer.Start();
     }
@@ -119,7 +123,6 @@ public sealed class AppUsageProcessor : IDisposable
 
     public async Task<List<AppUsageStatistics>> GetTopApps(int limit = 20)
     {
-        EnsureSchema();
         await using var ctx = new DataContext(_dbPath);
         var rows = await ctx.AppUsageStatistics.ToListAsync();
 
@@ -141,14 +144,14 @@ public sealed class AppUsageProcessor : IDisposable
             .ToList();
     }
 
-    private async Task Flush()
+    private async Task Flush(bool throwOnFailure = false)
     {
         await _flushGate.WaitAsync();
-        try { await FlushCore(); }
+        try { await FlushCore(throwOnFailure); }
         finally { _flushGate.Release(); }
     }
 
-    private async Task FlushCore()
+    private async Task FlushCore(bool throwOnFailure)
     {
         using var timing = ClickStat.Infrastructure.Diagnostics.PerformanceLog.Measure("apps.flush");
         Dictionary<string, (string name, int keys, int clicks)> snap;
@@ -162,7 +165,6 @@ public sealed class AppUsageProcessor : IDisposable
         try
         {
             await using var ctx = new DataContext(_dbPath);
-            EnsureSchema(ctx);
             await using var tx = await ctx.Database.BeginTransactionAsync();
             foreach (var (exe, (name, keys, clicks)) in snap)
             {
@@ -199,38 +201,16 @@ public sealed class AppUsageProcessor : IDisposable
                     var current = _buffer.GetValueOrDefault(exe);
                     _buffer[exe] = (current.name ?? name, current.keys + keys, current.clicks + clicks);
                 }
-        }
-    }
 
-    private void EnsureSchema()
-    {
-        using var ctx = new DataContext(_dbPath);
-        EnsureSchema(ctx);
-    }
-
-    private void EnsureSchema(DataContext ctx)
-    {
-        lock (_schemaGate)
-        {
-            if (_schemaReady)
-                return;
-
-            ctx.Database.EnsureCreated();
-            ctx.Database.ExecuteSqlRaw(@"
-                CREATE TABLE IF NOT EXISTS AppUsageStatistics (
-                    ExeName    TEXT    PRIMARY KEY,
-                    AppName    TEXT    NOT NULL DEFAULT '',
-                    KeyCount   INTEGER NOT NULL DEFAULT 0,
-                    ClickCount INTEGER NOT NULL DEFAULT 0
-                )");
-            _schemaReady = true;
+            if (throwOnFailure)
+                throw;
         }
     }
 
     public async Task OnApplicationExitAsync()
     {
         _flushTimer.Stop();
-        await Flush();
+        await Flush(throwOnFailure: true);
     }
 
     public void Dispose()

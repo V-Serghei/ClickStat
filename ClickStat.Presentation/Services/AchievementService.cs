@@ -1,3 +1,5 @@
+using ClickStat.Presentation.Services.Abstractions;
+using ClickStat.Infrastructure.Configuration;
 using System.Globalization;
 using System.IO;
 using ClickStat.Core.Interfaces;
@@ -12,18 +14,18 @@ public sealed record AchievementProgress(string Id, string Icon, string Category
     public bool IsUnlocked => UnlockedAt != null;
 }
 
-public sealed class AchievementService
+public sealed class AchievementService : IAchievementService
 {
     private readonly string _connectionString;
     private readonly ITrayService _tray;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly System.Windows.Threading.DispatcherTimer _timer;
 
-    public AchievementService(ITrayService tray)
+    public AchievementService(ITrayService tray, AppPaths paths)
     {
         _tray = tray;
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "KeyClick", "key_statistics.db");
+        ArgumentNullException.ThrowIfNull(paths);
+        var path = paths.DatabasePath;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate,
@@ -50,22 +52,6 @@ public sealed class AchievementService
         {
             await using var db = new SqliteConnection(_connectionString);
             await db.OpenAsync();
-            await using (var schema = db.CreateCommand())
-            {
-                schema.CommandText = """
-                    CREATE TABLE IF NOT EXISTS AchievementUnlocks (
-                        Id TEXT PRIMARY KEY,
-                        UnlockedAt TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS AchievementChallenges (
-                        Id TEXT PRIMARY KEY,
-                        BaselineCount INTEGER NOT NULL,
-                        StartedAt TEXT NOT NULL
-                    );
-                    """;
-                await schema.ExecuteNonQueryAsync();
-            }
-
             var unlocked = new Dictionary<string, DateTimeOffset>();
             await using (var query = db.CreateCommand())
             {

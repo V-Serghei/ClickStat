@@ -136,11 +136,15 @@ public class KeyboardViewModel : INotifyPropertyChanged
             {
                 UpdateLayoutInfo(force: true);
                 _layoutTimer.Start();
-                // Note: KeyPressed subscription is permanent (set in constructor)
+                OnPropertyChanged(nameof(KeyCounts));
+                OnPropertyChanged(nameof(MaxCount));
+                // The batch subscription keeps counters current without repainting hidden controls.
             }
             else
             {
                 _layoutTimer.Stop();
+                _wpmWindow.Clear();
+                CurrentWpm = 0;
                 // Clear flash animations only
                 FlashingKeys.Clear();
                 _flashExpiry.Clear();
@@ -175,8 +179,8 @@ public class KeyboardViewModel : INotifyPropertyChanged
         _layoutTimer.Tick += (_, _) => UpdateLayoutInfo();
         UpdateLayoutInfo(force: true);
 
-        // Always subscribe — key presses accumulate in KeyCounts regardless of active tab
-        _liveBus.KeyPressed += OnLiveKeyPress;
+        // Count every batch; only the active tab raises visual notifications.
+        _liveBus.BatchReceived += OnInputBatch;
 
     }
 
@@ -245,62 +249,47 @@ public class KeyboardViewModel : INotifyPropertyChanged
 
     // ── Live key press handler (always on UI thread via LiveEventBus) ──────
 
-    private void OnLiveKeyPress(string keyName)
+    private void OnInputBatch(LiveInputBatch batch)
     {
-        var displayKeys = GetDisplayKeys(keyName).ToList();
-
-        // 1. Update in-memory count (no DB query needed)
-        foreach (var displayKey in displayKeys)
+        if (batch.KeyCounts.Count == 0) return;
+        var now = DateTime.Now;
+        var flashUntil = now.AddMilliseconds(110);
+        foreach (var (keyName, count) in batch.KeyCounts)
         {
-            if (KeyCounts.TryGetValue(displayKey, out var current))
-                KeyCounts[displayKey] = current + 1;
-            else
-                KeyCounts[displayKey] = 1;
-
-            if (KeyCounts[displayKey] > MaxCount)
-                MaxCount = KeyCounts[displayKey];
+            foreach (var displayKey in GetDisplayKeys(keyName))
+            {
+                KeyCounts[displayKey] = KeyCounts.GetValueOrDefault(displayKey) + count;
+                _maxCount = Math.Max(_maxCount, KeyCounts[displayKey]);
+                if (_isLiveActive && batch.LiveKeyCounts.ContainsKey(keyName))
+                {
+                    _flashExpiry[displayKey] = flashUntil;
+                    FlashingKeys.Add(displayKey);
+                }
+            }
+            if (!_isLiveActive) continue;
+            if (!IsModifierName(keyName) && batch.LiveKeyCounts.TryGetValue(keyName, out var liveCount))
+                for (var i = 0; i < liveCount; i++) _wpmWindow.Enqueue(now);
+            if (!StandardKeys.Contains(keyName) && !IsIgnoredSyntheticKey(keyName))
+            {
+                var existing = CustomKeys.FirstOrDefault(k => k.KeyName == keyName);
+                if (existing is not null) existing.Count = KeyCounts.GetValueOrDefault(keyName);
+                else CustomKeys.Insert(0, new CustomKeyItem
+                    { KeyName = keyName, Count = KeyCounts.GetValueOrDefault(keyName) });
+            }
         }
-
-        OnPropertyChanged(nameof(KeyCounts)); // refresh heatmap colours
-
-        // 2. Flash effect
-        var flashUntil = DateTime.Now.AddMilliseconds(110);
-        foreach (var displayKey in displayKeys)
+        if (!_isLiveActive) return;
+        OnPropertyChanged(nameof(KeyCounts));
+        OnPropertyChanged(nameof(MaxCount));
+        if (batch.LiveKeyCounts.Count > 0)
         {
-            _flashExpiry[displayKey] = flashUntil;
-            FlashingKeys.Add(displayKey);
+            OnPropertyChanged(nameof(FlashingKeys));
+            if (!_flashTimer.IsEnabled) _flashTimer.Start();
         }
-        OnPropertyChanged(nameof(FlashingKeys));
-        if (!_flashTimer.IsEnabled) _flashTimer.Start();
-
-        // 2b. Update layout immediately on input; timer also catches layout hotkeys.
         UpdateLayoutInfo();
-
-        // 3. WPM (skip pure modifiers — they don't count as typed characters)
-        if (!IsModifierName(keyName))
-        {
-            var now = DateTime.Now;
-            _wpmWindow.Enqueue(now);
-
-            var cutoff = now.AddSeconds(-WpmWindowSeconds);
-            while (_wpmWindow.Count > 0 && _wpmWindow.Peek() < cutoff)
-                _wpmWindow.Dequeue();
-
-            // WPM = (chars / 5) × (60 / window_seconds)
-            double wpm = Math.Round(_wpmWindow.Count / 5.0 * (60.0 / WpmWindowSeconds), 1);
-            CurrentWpm = wpm;
-            if (wpm > PeakWpm) PeakWpm = wpm;
-        }
-
-        // 4. Update custom keys if this key isn't in the standard layout
-        if (!StandardKeys.Contains(keyName) && !IsIgnoredSyntheticKey(keyName))
-        {
-            var existing = CustomKeys.FirstOrDefault(k => k.KeyName == keyName);
-            if (existing != null)
-                existing.Count = KeyCounts.GetValueOrDefault(keyName);
-            else
-                CustomKeys.Insert(0, new CustomKeyItem { KeyName = keyName, Count = 1 });
-        }
+        var cutoff = now.AddSeconds(-WpmWindowSeconds);
+        while (_wpmWindow.Count > 0 && _wpmWindow.Peek() < cutoff) _wpmWindow.Dequeue();
+        CurrentWpm = Math.Round(_wpmWindow.Count / 5.0 * (60.0 / WpmWindowSeconds), 1);
+        if (CurrentWpm > PeakWpm) PeakWpm = CurrentWpm;
     }
 
     public void RecordSessionKey(Keys key, bool shift)

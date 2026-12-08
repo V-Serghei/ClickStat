@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Forms;
+using ClickStat.Infrastructure.Configuration;
 using ClickStat.Infrastructure.Data.Context;
 using ClickStat.Infrastructure.Data.Model;
 using ClickStat.Infrastructure.Diagnostics;
@@ -8,7 +9,7 @@ using Timer = System.Timers.Timer;
 
 namespace ClickStat.Infrastructure.Data;
 
-public class KeyDataProcessor
+public class KeyDataProcessor : IDisposable
 {
     // 5 s matches MouseDataProcessor; 1 s was overkill and caused
     // a DB transaction every second even with no keypresses.
@@ -25,16 +26,20 @@ public class KeyDataProcessor
     // and manual FlushAsync() called before a DB read.
     private readonly SemaphoreSlim _flushGate = new(1, 1);
 
-    public KeyDataProcessor()
+    public KeyDataProcessor(AppPaths paths)
     {
-        var documentsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var folderPath    = Path.Combine(documentsPath, "KeyClick");
-        Directory.CreateDirectory(folderPath);
+        ArgumentNullException.ThrowIfNull(paths);
 
-        _dbPath = Path.Combine(folderPath, "key_statistics.db");
+        _dbPath = paths.DatabasePath;
 
-        _saveTimer = new Timer(SaveIntervalSeconds * 1000) { AutoReset = true };
-        _saveTimer.Elapsed += async (_, _) => await SaveToDatabaseBuffered();
+        _saveTimer = new Timer(SaveIntervalSeconds * 1000)
+        {
+            AutoReset = true
+        };
+
+        _saveTimer.Elapsed += async (_, _) =>
+            await SaveToDatabaseBuffered();
+
         _saveTimer.Start();
     }
 
@@ -65,7 +70,7 @@ public class KeyDataProcessor
         return Task.CompletedTask;
     }
 
-    private async Task SaveToDatabaseBuffered()
+    private async Task SaveToDatabaseBuffered(bool throwOnFailure = false)
     {
         using var timing = PerformanceLog.Measure("keyboard.flush");
         // Gate ensures only one flush runs at a time.
@@ -74,7 +79,7 @@ public class KeyDataProcessor
         await _flushGate.WaitAsync();
         try
         {
-            await SaveToDatabaseBufferedCore();
+            await SaveToDatabaseBufferedCore(throwOnFailure);
         }
         finally
         {
@@ -82,7 +87,7 @@ public class KeyDataProcessor
         }
     }
 
-    private async Task SaveToDatabaseBufferedCore()
+    private async Task SaveToDatabaseBufferedCore(bool throwOnFailure)
     {
         // Snapshot under lock — prevents race between timer flush and keypress
         Dictionary<Keys, KeyStatistics> snapshot;
@@ -93,11 +98,10 @@ public class KeyDataProcessor
             _keyStatistics.Clear();
         }
 
-        await using var context = new DataContext(_dbPath);
-        await context.Database.EnsureCreatedAsync();
-        var transaction = await context.Database.BeginTransactionAsync();
         try
         {
+            await using var context = new DataContext(_dbPath);
+            await using var transaction = await context.Database.BeginTransactionAsync();
             var totalCount = 0;
             foreach (var (_, stat) in snapshot)
             {
@@ -131,7 +135,6 @@ public class KeyDataProcessor
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync();
             Console.WriteLine($"Save failed: {ex.Message}");
 
             // Put data back so it isn't lost
@@ -145,6 +148,9 @@ public class KeyDataProcessor
                         _keyStatistics[key] = stat;
                 }
             }
+
+            if (throwOnFailure)
+                throw;
         }
     }
 
@@ -154,6 +160,12 @@ public class KeyDataProcessor
     public async Task OnApplicationExitAsync()
     {
         _saveTimer.Stop();
-        await SaveToDatabaseBuffered();
+        await SaveToDatabaseBuffered(throwOnFailure: true);
+    }
+
+    public void Dispose()
+    {
+        _saveTimer.Stop();
+        _saveTimer.Dispose();
     }
 }
