@@ -37,7 +37,7 @@ public sealed class WordExclusionCatalog
                             exclusions.LanguageCode, exclusions))
                     {
                         throw new InvalidDataException(
-                            $"Повторяется язык {exclusions.LanguageCode}.");
+                            $"Duplicate language {exclusions.LanguageCode}.");
                     }
                 }
             }
@@ -55,7 +55,7 @@ public sealed class WordExclusionCatalog
             ex is InvalidDataException ||
             ex is JsonException)
         {
-            return $"Ошибка исключений ({source}): {ex.Message}";
+            return $"Word exclusions error ({source}): {ex.Message}";
         }
     }
 

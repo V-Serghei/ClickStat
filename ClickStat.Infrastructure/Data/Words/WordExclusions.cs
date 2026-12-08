@@ -37,11 +37,11 @@ public sealed class WordExclusions
             });
 
         if (settings is null)
-            throw new InvalidDataException("Файл исключений пуст.");
+            throw new InvalidDataException("The exclusions file is empty.");
 
         if (settings.Version != 1)
             throw new InvalidDataException(
-                $"Неизвестная версия формата: {settings.Version}.");
+                $"Unknown format version: {settings.Version}.");
 
         string code = InputLanguageCode.Normalize(settings.Language);
 
@@ -53,12 +53,12 @@ public sealed class WordExclusions
                 StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException(
-                "Язык внутри файла не совпадает с его именем.");
+                "The language inside the file does not match the file name.");
         }
         if (settings.Words is null)
         {
             throw new InvalidDataException(
-                "Список words должен быть массивом.");
+                "The words list must be an array.");
         }
         return new WordExclusions(settings);
     }
