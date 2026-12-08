@@ -21,3 +21,5 @@ artifacts/
 
 # Claude Code check logs
 .claude/check-results/
+.claude/measure-results/
+.claude/pr-description.md

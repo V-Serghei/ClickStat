@@ -38,3 +38,11 @@ If ClickStat is running from `bin\Release`, do not build and do not close it. Re
 - Tests use temporary data. Never touch the user's database in `Documents\KeyClick`.
 - Do not start the app, commit, or push unless the user asks.
 - Keep other people's uncommitted changes. Write code comments in English.
+- `develop`, `master`, and `release` are protected on origin: never push to them. Work goes to `feature/...` branches and reaches `develop` only through a pull request.
+
+## Tooling in `.claude/`
+
+- Skills the user runs: `/clickstat-commit`, `/clickstat-sync-develop`, `/clickstat-pr`, `/clickstat-migration`.
+- Skills Claude may use: `clickstat-verify`, `clickstat-next`, `clickstat-plan-update`, `clickstat-measure`.
+- Agents (read-only): `clickstat-reviewer`, `code-quality-reviewer`, `test-designer`, `migration-reviewer`.
+- Hooks: `guard.ps1` blocks protected pushes, force pushes, `Documents\KeyClick`, and builds while the Release app runs; `check-encoding.ps1` and `verify.ps1` check edits and the build.
